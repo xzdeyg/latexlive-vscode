@@ -25,6 +25,34 @@ test('recognizes backtick spans and paired Markdown fences', () => {
   assert.equal(isInMarkdownCode('one ` unpaired', 10), false);
 });
 
+test('recognizes fences in lists and blockquotes without leaking into prose', () => {
+  const examples = [
+    ['- ```js', '  demo', '  ```', '正文'],
+    ['1. item', '', '   ```js', '   demo', '   ```', '正文'],
+    ['> ~~~ js', '> demo', '> ~~~', '正文'],
+    ['> - ```js', '>   demo', '>   ```', '> 正文', '正文'],
+    ['> ```js', '> demo', '正文'],
+    ['- item', '  - ~~~', '    demo', '    ~~~', '  正文', '正文'],
+  ];
+  for (const lines of examples) {
+    const text = lines.join('\n');
+    const opening = text.indexOf(lines.find(line => /`{3}|~{3}/.test(line)));
+    assert.equal(isInMarkdownCode(text, opening), true, text);
+    assert.equal(isInMarkdownCode(text, text.indexOf('demo')), true, text);
+    assert.equal(isInMarkdownCode(text, text.indexOf('正文')), false, text);
+    assert.equal(isInMarkdownCode(text, text.lastIndexOf('正文')), false, text);
+  }
+});
+
+test('rejects delimiter-adjacent inline spaces and tabs while preserving inner spaces', () => {
+  const span = { start: 0, end: 0 };
+  for (const source of [' x', 'x ', '\tx', 'x\t', readFormula('$ x $').source]) {
+    assert.match(planEdit('', span, { source, mode: 'inline' }, '\n'), /前后.*空格/);
+  }
+  const edit = planEdit('', span, { source: 'x + y', mode: 'inline' }, '\n');
+  assert.equal(apply('', edit), '$x + y$');
+});
+
 test('replaces the selected formula using UTF-16 offsets', () => {
   const text = '🙂 $x$ 和 $x$。';
   const start = text.lastIndexOf('$x$');
@@ -49,6 +77,52 @@ test('preserves CRLF when writing a pasted multiline formula', () => {
   const edit = planEdit(text, { start: offset, end: offset }, formula, '\r\n');
   assert.equal(apply(text, edit),
     '上一段\r\n\r\n$$\r\n\\begin{aligned}\r\na &= b \\\\\r\nc &= d\r\n\\end{aligned}\r\n$$\r\n\r\n下一段');
+});
+
+test('moves the caret to the next line after replacing a block', () => {
+  const formula = { source: 'y', mode: 'block' };
+  const original = '$$\nx\n$$';
+  const span = { start: 0, end: original.length };
+  const withTextAfter = original + '\n\n下一段';
+  const edit = planEdit(withTextAfter, span, formula, '\n');
+  assert.equal(apply(withTextAfter, edit), '$$\ny\n$$\n\n下一段');
+  assert.equal(edit.caret, '$$\ny\n$$\n'.length);
+
+  const atEof = '$$\r\nx\r\n$$';
+  const eofEdit = planEdit(atEof, { start: 0, end: atEof.length }, formula, '\r\n');
+  assert.equal(apply(atEof, eofEdit), '$$\r\ny\r\n$$\r\n');
+  assert.equal(eofEdit.caret, eofEdit.replacement.length);
+});
+
+test('protects list continuations and siblings across blank lines', () => {
+  const formula = { source: 'x', mode: 'block' };
+  for (const [before, blank, after] of [
+    ['- item', '  ', '  continuation'],
+    ['- item\nlazy continuation', '', '  second paragraph'],
+    ['1. item\n   more', '', '   continuation'],
+    ['- item', '', '- sibling'],
+    ['- item\n  - child', '', '    > child quote'],
+  ]) {
+    const text = before + '\n' + blank + '\n' + after;
+    const offset = before.length + 1;
+    assert.match(planEdit(text, { start: offset, end: offset }, formula, '\n'), /空行/, text);
+  }
+
+  const continuation = '- item\n  $x$\n\n正文';
+  const start = continuation.indexOf('$x$');
+  assert.match(planEdit(continuation, { start, end: start + 3 }, formula, '\n'), /空行/);
+
+  for (const [before, after] of [
+    ['- item', '正文'],
+    ['- item', '+ separate list'],
+    ['- - -', '- first item'],
+    ['> 前一段', '> 新引用'],
+  ]) {
+    const text = before + '\n\n' + after;
+    const offset = before.length + 1;
+    const edit = planEdit(text, { start: offset, end: offset }, formula, '\n');
+    assert.equal(apply(text, edit), before + '\n\n$$\nx\n$$\n\n' + after);
+  }
 });
 
 test('offers an actionable message for unsupported insertion positions', () => {

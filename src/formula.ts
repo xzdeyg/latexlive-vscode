@@ -54,26 +54,111 @@ function lineAt(text: string, offset: number): Span {
   return { start, end };
 }
 
-export function isInMarkdownCode(text: string, offset: number): boolean {
-  const line = lineAt(text, offset);
-  let fence = '';
-  for (const content of text.slice(0, line.end).split(/\r?\n/).slice(0, -1)) {
-    const match = /^ {0,3}(\x60{3,}|~{3,})(.*)$/.exec(content);
-    if (!match) {
-      continue;
+interface ListItem {
+  indent: number;
+  marker: string;
+}
+
+interface MarkdownContext {
+  containers: ('quote' | ListItem)[];
+  fence?: string;
+  paragraph?: boolean;
+}
+
+const quotePrefix = /^ {0,3}> ?/;
+const thematicBreak = /^ {0,3}(?:(?:- *){3,}|(?:\* *){3,}|(?:_ *){3,})$/;
+
+function listItem(line: string): ListItem | undefined {
+  const prefix = /^( {0,3})([-+*]|\d{1,9}[.)])( +|$)/.exec(line);
+  if (!prefix || thematicBreak.test(line)) {
+    return;
+  }
+  const [, leading, marker, spaces] = prefix;
+  const padding = spaces.length <= 4 && prefix[0].length < line.length ? spaces.length : 1;
+  return { indent: leading.length + marker.length + padding, marker: marker.slice(-1) };
+}
+
+function expandTabs(line: string): string {
+  let extra = 0;
+  return line.replace(/\t/g, (_, index: number) => {
+    const width = 4 - (index + extra) % 4;
+    extra += width - 1;
+    return ' '.repeat(width);
+  });
+}
+
+function isParagraphLine(line: string): boolean {
+  return /\S/.test(line) && !/^ {0,3}(?:>|<|#{1,6}(?: |$)|\x60{3,}|~{3,})/.test(line) &&
+    !thematicBreak.test(line) && !listItem(line);
+}
+
+function scanLine(content: string, context: MarkdownContext): boolean {
+  let line = expandTabs(content);
+  for (const [depth, container] of context.containers.entries()) {
+    let prefix: number | undefined;
+    if (container === 'quote') {
+      prefix = quotePrefix.exec(line)?.[0].length;
+    } else if (!line.trim() || line.startsWith(' '.repeat(container.indent))) {
+      prefix = container.indent;
     }
-    const [, marker, tail] = match;
-    if (fence) {
-      if (marker[0] === fence[0] && marker.length >= fence.length && !tail.trim()) {
-        fence = '';
+    if (prefix === undefined) {
+      // An unindented prose line can continue the current list or quote paragraph.
+      if (context.paragraph && isParagraphLine(line)) {
+        return false;
       }
-    } else if (marker[0] === '~' || !tail.includes('\x60')) {
-      fence = marker;
+      context.containers.length = depth;
+      context.fence = undefined;
+      break;
     }
+    line = line.slice(prefix);
   }
 
+  // Container-looking text inside a fence is code. Only the original containers affect its scope.
+  if (context.fence) {
+    const closing = /^ {0,3}(\x60{3,}|~{3,}) *$/.exec(line)?.[1];
+    if (closing && closing[0] === context.fence[0] && closing.length >= context.fence.length) {
+      context.fence = undefined;
+    }
+    return true;
+  }
+
+  while (line) {
+    const quote = quotePrefix.exec(line);
+    if (quote) {
+      context.containers.push('quote');
+      line = line.slice(quote[0].length);
+      continue;
+    }
+    const item = listItem(line);
+    if (!item) {
+      break;
+    }
+    context.containers.push(item);
+    line = line.slice(item.indent);
+  }
+
+  const opening = /^ {0,3}(\x60{3,}|~{3,})(.*)$/.exec(line);
+  if (opening && (opening[1][0] === '~' || !opening[2].includes('\x60'))) {
+    context.fence = opening[1];
+    context.paragraph = false;
+    return true;
+  }
+  context.paragraph = context.containers.length > 0 && isParagraphLine(line);
+  return false;
+}
+
+function contextBefore(text: string, lineStart: number): MarkdownContext {
+  const context: MarkdownContext = { containers: [] };
+  for (const line of text.slice(0, lineStart).split(/\r?\n/).slice(0, -1)) {
+    scanLine(line, context);
+  }
+  return context;
+}
+
+export function isInMarkdownCode(text: string, offset: number): boolean {
+  const line = lineAt(text, offset);
   const content = text.slice(line.start, line.end);
-  if (fence || /^ {0,3}(?:\x60{3,}[^\x60]*|~{3,}.*)$/.test(content)) {
+  if (scanLine(content, contextBefore(text, line.start))) {
     return true;
   }
 
@@ -95,6 +180,25 @@ export function isInMarkdownCode(text: string, offset: number): boolean {
   return false;
 }
 
+function splitsList(text: string, line: Span): boolean {
+  const context = contextBefore(text, line.start);
+  const root = context.containers[0];
+  if (!root || root === 'quote') {
+    return false;
+  }
+  const indent = ' '.repeat(root.indent);
+  const current = expandTabs(text.slice(line.start, line.end));
+  if (current.trim() && (context.paragraph || current.startsWith(indent))) {
+    return true;
+  }
+  const next = text.slice(line.end).split(/\r?\n/).find(content => content.trim());
+  if (!next) {
+    return false;
+  }
+  const nextLine = expandTabs(next);
+  return nextLine.startsWith(indent) || listItem(nextLine)?.marker === root.marker;
+}
+
 export function planEdit(text: string, span: Span, formula: Formula, eol: string): FormulaEdit | string {
   const { start, end } = span;
   const { source, mode } = formula;
@@ -103,6 +207,9 @@ export function planEdit(text: string, span: Span, formula: Formula, eol: string
   }
 
   if (mode === 'inline') {
+    if (/^[ \t]|[ \t]$/.test(source)) {
+      return '请移除行内公式源码前后的空格或制表符。';
+    }
     if (!canWrap(source, '$')) {
       return '行内公式需要单行源码。请检查美元符号的转义，或改用块级模式。';
     }
@@ -122,10 +229,12 @@ export function planEdit(text: string, span: Span, formula: Formula, eol: string
   const block = '$$' + eol + sourceLines + eol + '$$';
   if (readFormula(text.slice(start, end))?.mode === 'block' &&
       first.start === start && last.end === end) {
-    return { ...span, replacement: block, caret: start + block.length };
+    const replacement = end === text.length ? block + eol : block;
+    return { ...span, replacement, caret: start + block.length + eol.length };
   }
   if (first.start !== last.start ||
-      !/^ {0,3}$/.test(text.slice(first.start, start) + text.slice(end, first.end))) {
+      !/^ {0,3}$/.test(text.slice(first.start, start) + text.slice(end, first.end)) ||
+      splitsList(text, first)) {
     return blockPositionError;
   }
 
