@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { isInMarkdownCode, planEdit, readFormula } from '../src/formula.ts';
+import { planEdit, readFormula } from '../src/formula.ts';
+import { isInMarkdownCode } from '../src/markdown.ts';
 
 test('reads one complete formula and preserves spaces and LaTeX escapes', () => {
   assert.deepEqual(readFormula('$  \\sqrt{x} + \\$  $'), {
@@ -23,6 +24,15 @@ test('recognizes backtick spans and paired Markdown fences', () => {
   assert.equal(isInMarkdownCode(text, text.indexOf('here')), true);
   assert.equal(isInMarkdownCode(text, text.indexOf('继续')), false);
   assert.equal(isInMarkdownCode('one ` unpaired', 10), false);
+});
+
+test('checks both selection ends using the same Markdown context', () => {
+  const text = '正文 `inline`\n~~~\ncode\n~~~\n更多 `code span` 和正文';
+  const afterFence = text.indexOf('更多');
+  assert.equal(isInMarkdownCode(text, 0, text.indexOf('inline')), true);
+  assert.equal(isInMarkdownCode(text, 0, text.indexOf('\ncode') + 1), true);
+  assert.equal(isInMarkdownCode(text, afterFence, text.indexOf('code span')), true);
+  assert.equal(isInMarkdownCode(text, 0, afterFence), false);
 });
 
 test('recognizes fences in lists and blockquotes without leaking into prose', () => {
@@ -109,6 +119,16 @@ test('moves the caret to the next line after replacing a block', () => {
   assert.equal(eofEdit.caret, eofEdit.replacement.length);
 });
 
+test('plans caret movement without a write for an unchanged formula', () => {
+  const source = '$x$';
+  assert.deepEqual(planEdit(source, { start: 0, end: source.length }, { source: 'x', mode: 'inline' }, '\n'),
+    { start: 0, end: source.length, caret: source.length, replacement: undefined });
+  const block = '$$\nx\n$$\n';
+  const end = block.length - 1;
+  assert.deepEqual(planEdit(block, { start: 0, end }, { source: 'x', mode: 'block' }, '\n'),
+    { start: 0, end, caret: block.length, replacement: undefined });
+});
+
 test('protects list continuations and siblings across blank lines', () => {
   const formula = { source: 'x', mode: 'block' };
   for (const [before, blank, after] of [
@@ -177,5 +197,6 @@ test('HTML block starts do not establish a lazy list paragraph', () => {
 
 function apply(text, edit) {
   assert.equal(typeof edit, 'object');
-  return text.slice(0, edit.start) + edit.replacement + text.slice(edit.end);
+  return edit.replacement === undefined ? text :
+    text.slice(0, edit.start) + edit.replacement + text.slice(edit.end);
 }

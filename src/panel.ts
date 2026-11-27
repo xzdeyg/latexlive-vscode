@@ -2,7 +2,15 @@ import { randomBytes } from 'node:crypto';
 import * as vscode from 'vscode';
 import type { Formula } from './formula';
 
-export interface PanelTarget {
+export interface FormulaTarget {
+  document: vscode.TextDocument;
+  version: number;
+  column: vscode.ViewColumn;
+  range: vscode.Range;
+  formula?: Formula;
+}
+
+interface PanelTarget {
   file: string;
   line: number;
   replace: boolean;
@@ -10,21 +18,30 @@ export interface PanelTarget {
   macros: Record<string, string>;
 }
 
-export type PanelMessage = { type: 'state'; target: PanelTarget; initial?: Formula; error?: string };
-export type WebviewMessage = { type: 'ready' } | { type: 'cancel' } | { type: 'submit'; formula: Formula };
+export type PanelMessage = {
+  type: 'state';
+  target: PanelTarget;
+  busy: boolean;
+  initial?: Formula | null;
+  error?: string;
+};
+export type WebviewMessage =
+  | { type: 'ready'; needsInitial: boolean }
+  | { type: 'cancel' }
+  | { type: 'submit'; formula: Formula };
+
+type Commit = (target: FormulaTarget, formula: Formula, panelIsOpen: () => boolean) => Promise<string | undefined>;
 
 export class FormulaPanel {
   private readonly panel: vscode.WebviewPanel;
-  private error?: string;
-  isSubmitting = false;
+  private readonly commit: Commit;
+  private target: FormulaTarget;
+  private disposed = false;
+  private isSubmitting = false;
 
-  constructor(
-    extensionUri: vscode.Uri,
-    private target: PanelTarget,
-    private readonly initial: Formula | undefined,
-    submit: (formula: Formula) => Promise<string | undefined>,
-    onDispose: () => void,
-  ) {
+  constructor(extensionUri: vscode.Uri, target: FormulaTarget, commit: Commit) {
+    this.target = target;
+    this.commit = commit;
     const resources = vscode.Uri.joinPath(extensionUri, 'dist', 'webview');
     const panel = vscode.window.createWebviewPanel('latexlive.formula', 'LaTeX 公式', vscode.ViewColumn.Beside, {
       enableScripts: true,
@@ -32,52 +49,82 @@ export class FormulaPanel {
       localResourceRoots: [resources],
     });
     this.panel = panel;
-    let closed = false;
-    const messages = panel.webview.onDidReceiveMessage(async (message: WebviewMessage) => {
-      if (message.type === 'ready') {
-        this.sendState();
-      } else if (!this.isSubmitting && message.type === 'cancel') {
-        panel.dispose();
-      } else if (!this.isSubmitting && message.type === 'submit') {
-        this.isSubmitting = true;
-        try {
-          this.error = await submit(message.formula);
-          if (!closed) {
-            if (this.error) {
-              this.reveal();
-            } else {
-              panel.dispose();
-            }
-          }
-        } finally {
-          this.isSubmitting = false;
-        }
-      }
-    });
+    const messages = panel.webview.onDidReceiveMessage((message: WebviewMessage) => this.receive(message));
     panel.onDidDispose(() => {
-      closed = true;
+      this.disposed = true;
       messages.dispose();
-      onDispose();
     });
     panel.webview.html = html(panel.webview, resources);
   }
 
-  reveal(target?: PanelTarget): void {
+  get onDidDispose(): vscode.Event<void> {
+    return this.panel.onDidDispose;
+  }
+
+  canRetarget(): boolean {
+    return !this.isSubmitting;
+  }
+
+  reveal(target?: FormulaTarget): void {
     if (target) {
       this.target = target;
-      this.error = undefined;
     }
     this.panel.reveal();
     this.sendState();
   }
 
-  private sendState(): void {
+  private async receive(message: WebviewMessage): Promise<void> {
+    if (message.type === 'ready') {
+      this.sendState(undefined, message.needsInitial);
+      return;
+    }
+    if (this.isSubmitting) {
+      return;
+    }
+    if (message.type === 'cancel') {
+      this.panel.dispose();
+      return;
+    }
+
+    let error: string | undefined;
+    this.isSubmitting = true;
+    try {
+      error = await this.commit(this.target, message.formula, () => !this.disposed);
+    } catch (cause) {
+      console.error('[latexlive] 提交公式时发生意外错误', cause);
+      error = '公式提交发生错误。草稿已保留。';
+    } finally {
+      this.isSubmitting = false;
+    }
+    if (this.disposed) {
+      return;
+    }
+    if (error) {
+      this.panel.reveal();
+      this.sendState(error);
+    } else {
+      this.panel.dispose();
+    }
+  }
+
+  private sendState(error?: string, includeInitial = false): void {
+    const { document, range, formula } = this.target;
+    const math = vscode.workspace.getConfiguration('markdown.math', document.uri);
     const message: PanelMessage = {
       type: 'state',
-      target: this.target,
-      initial: this.initial,
-      error: this.error,
+      target: {
+        file: vscode.workspace.asRelativePath(document.uri),
+        line: range.start.line + 1,
+        replace: !range.isEmpty,
+        macros: math.get<Record<string, string>>('macros', {}),
+        mathEnabled: math.get('enabled', true),
+      },
+      busy: this.isSubmitting,
+      error,
     };
+    if (includeInitial) {
+      message.initial = formula ?? null;
+    }
     void this.panel.webview.postMessage(message);
   }
 }

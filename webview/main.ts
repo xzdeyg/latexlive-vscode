@@ -9,6 +9,7 @@ declare function acquireVsCodeApi<T>(): {
 };
 
 const vscode = acquireVsCodeApi<Formula>();
+const restoredDraft = vscode.getState();
 const input = document.querySelector<HTMLTextAreaElement>('#source')!;
 const preview = document.querySelector<HTMLElement>('#preview')!;
 const feedback = document.querySelector<HTMLElement>('#feedback')!;
@@ -28,48 +29,47 @@ const templates = [
 
 let target: PanelMessage['target'] | undefined;
 let mode: Formula['mode'] = 'inline';
-let submitting = false;
 let composing = false;
 
-function setSubmitting(value: boolean): void {
-  submitting = value;
+function updateControls(busy: boolean, canSubmit: boolean): void {
+  submit.disabled = busy || !canSubmit;
   for (const button of modeButtons) {
-    button.disabled = submitting;
+    button.disabled = busy;
   }
   for (const button of templateList.querySelectorAll('button')) {
-    button.disabled = submitting;
+    button.disabled = busy;
   }
-  cancel.disabled = submitting;
-  input.readOnly = submitting;
+  cancel.disabled = busy;
+  input.readOnly = busy;
 }
 
-function render(error?: string): void {
+function render(error?: string, busy = input.readOnly): void {
   const source = input.value;
   vscode.setState({ source, mode });
   for (const button of modeButtons) {
     button.setAttribute('aria-pressed', String(button.dataset.mode === mode));
   }
-  submit.disabled = true;
-  feedback.textContent = error ?? '';
   preview.replaceChildren();
-  if (!target || !source.trim()) {
-    return;
+  let previewError: string | undefined;
+  if (target && source.trim()) {
+    if (mode === 'inline' && /[\r\n]/.test(source)) {
+      previewError = '多行公式请使用块级模式。';
+    } else {
+      try {
+        katex.render(source, preview, {
+          displayMode: mode === 'block',
+          // KaTeX writes \gdef macros into this object. Each preview gets a clean copy.
+          macros: { ...target.macros },
+          trust: false,
+          throwOnError: true,
+        });
+      } catch (cause) {
+        previewError = cause instanceof Error ? cause.message : '无法预览这个公式。';
+      }
+    }
   }
-  if (mode === 'inline' && /[\r\n]/.test(source)) {
-    feedback.textContent = '多行公式请使用块级模式。';
-    return;
-  }
-  try {
-    katex.render(source, preview, {
-      displayMode: mode === 'block',
-      macros: { ...target.macros },
-      trust: false,
-      throwOnError: true,
-    });
-    submit.disabled = submitting;
-  } catch (error) {
-    feedback.textContent = error instanceof Error ? error.message : '无法预览这个公式。';
-  }
+  feedback.textContent = previewError ?? error ?? '';
+  updateControls(busy, Boolean(target && source.trim() && !previewError));
 }
 
 for (const [label, source] of templates) {
@@ -96,8 +96,7 @@ for (const button of modeButtons) {
 
 function apply(): void {
   if (!submit.disabled && !composing) {
-    setSubmitting(true);
-    submit.disabled = true;
+    updateControls(true, false);
     vscode.postMessage({ type: 'submit', formula: { source: input.value, mode } });
   }
 }
@@ -120,7 +119,8 @@ input.addEventListener('paste', event => {
 submit.addEventListener('click', apply);
 cancel.addEventListener('click', () => vscode.postMessage({ type: 'cancel' }));
 document.addEventListener('keydown', event => {
-  if (event.isComposing || composing || event.keyCode === 229 || submitting) {
+  // Track native composition, the textarea lifecycle, and Windows IME key code 229.
+  if (event.isComposing || composing || event.keyCode === 229 || input.readOnly) {
     return;
   }
   if (event.key === 'Enter' && event.ctrlKey) {
@@ -138,7 +138,10 @@ window.addEventListener('message', (event: MessageEvent<PanelMessage>) => {
     return;
   }
   if (!target) {
-    const saved = vscode.getState() ?? message.initial;
+    if (!restoredDraft && message.initial === undefined) {
+      return;
+    }
+    const saved = restoredDraft ?? message.initial;
     input.value = saved?.source ?? '';
     mode = saved?.mode ?? 'inline';
   }
@@ -146,9 +149,8 @@ window.addEventListener('message', (event: MessageEvent<PanelMessage>) => {
   document.querySelector('#target')!.textContent = target.file + ' · 第 ' + target.line + ' 行';
   document.querySelector<HTMLElement>('#notice')!.hidden = target.mathEnabled;
   submit.textContent = target.replace ? '替换' : '插入';
-  setSubmitting(false);
-  render(message.error);
+  render(message.error, message.busy);
   input.focus();
 });
 
-vscode.postMessage({ type: 'ready' });
+vscode.postMessage({ type: 'ready', needsInitial: !restoredDraft });
