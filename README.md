@@ -1,6 +1,27 @@
 # LaTeXLive for VS Code
 
-面向 VS Code 桌面版的 Markdown 公式输入助手。首版计划支持 LaTeX 输入、常用模板、本地 KaTeX 预览，以及行内和块级公式插入、选中公式修改和一次撤销。项目当前处于设计阶段。
+面向 VS Code 桌面版的 Markdown 公式输入助手，支持 LaTeX 输入、常用模板、本地 KaTeX 预览、行内和块级公式插入及选中公式修改。
+
+## 安装和使用
+
+使用 VS Code 1.148 或更新的桌面版本。
+
+1. 在 VS Code 的扩展视图中选择“从 VSIX 安装”，打开构建生成的 `latexlive-vscode-0.1.0.vsix`。
+2. 在 Markdown 正文中放置光标，或选中一条完整公式。通过命令面板运行“打开或编辑公式”，也可以在 Windows 上依次按 `Ctrl+K`、`Ctrl+Alt+M`。
+3. 输入或粘贴 LaTeX，也可点选公式模板。选择行内或块级模式，预览后按 `Ctrl+Enter` 回填，或按 `Esc` 取消。新建块级公式请在段落之间的空行操作。
+
+一次撤销即可恢复本次编辑。原笔记关闭或内容变化时，面板保留草稿。回到目标笔记选好位置，重新运行同一条命令。
+
+## 构建与调试
+
+使用 Node.js 24 和 npm。构建完成后，在工作区按 `F5` 启动扩展开发宿主。
+
+```sh
+npm ci
+npm test
+npm run build
+npm run package
+```
 
 ## 版本计划
 

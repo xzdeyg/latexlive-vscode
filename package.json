@@ -1,0 +1,49 @@
+{
+  "name": "latexlive-vscode",
+  "displayName": "LaTeXLive for VS Code",
+  "description": "在 Markdown 笔记中输入、预览和插入 LaTeX 公式。",
+  "version": "0.1.0",
+  "publisher": "xzdeyg",
+  "engines": {
+    "vscode": "^1.148.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/xzdeyg/latexlive-vscode.git"
+  },
+  "categories": [
+    "Other"
+  ],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "latexlive.openFormula",
+        "title": "打开或编辑公式",
+        "category": "LaTeXLive",
+        "enablement": "editorLangId == markdown && !editorReadonly"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "latexlive.openFormula",
+        "key": "ctrl+k ctrl+alt+m",
+        "when": "editorTextFocus && editorLangId == markdown && !editorReadonly"
+      }
+    ]
+  },
+  "scripts": {
+    "build": "tsc --noEmit && node scripts/build.mjs",
+    "test": "node --test test/formula.test.mjs",
+    "vscode:prepublish": "npm run build",
+    "package": "vsce package --no-dependencies --skip-license"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "@types/vscode": "^1.100.0",
+    "@vscode/vsce": "^4.1.1",
+    "esbuild": "^0.28.2",
+    "katex": "^0.19.1",
+    "typescript": "^5.9.3"
+  }
+}
