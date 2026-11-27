@@ -2,6 +2,14 @@
 
 面向 VS Code 桌面版的 Markdown 公式输入助手，支持 LaTeX 输入、常用模板、本地 KaTeX 预览、行内和块级公式插入及选中公式修改。
 
+## 当前进度
+
+截至 2026 年 11 月 28 日，首版功能已实现，`v0.1.0` 处于发布前验收阶段。[GitHub 首版里程碑](https://github.com/xzdeyg/latexlive-vscode/milestone/1)
+
+- **已合入 `main`。** 公式面板、离线预览、插入与选区编辑，以及第一轮 Markdown 边界修复。远端 `main` 指向 `6a5d71e`。[首版实现](https://github.com/xzdeyg/latexlive-vscode/pull/1) · [第一轮修复](https://github.com/xzdeyg/latexlive-vscode/pull/2)
+- **本地待合入。** `fix/markdown-container-boundaries` 上的 `8d24131` 修复了第二轮审查发现的列表续行和代码围栏识别问题，已通过 13 项单元测试和隔离的 VS Code 安装回归。[第二轮审查](https://github.com/xzdeyg/latexlive-vscode/pull/2#pullrequestreview-6090986254)
+- **发布待完成。** 本地已生成可安装的 `latexlive-vscode-0.1.0.vsix`。远端已有规划标签 `plan/v0.1.0`。合入最新修复后，需手工验证 Windows 中文输入法实际选词与提交后的续写，并对拟发布的安装包完成断网验收。[GitHub 标签](https://github.com/xzdeyg/latexlive-vscode/tags)
+
 ## 安装和使用
 
 使用 VS Code 1.148 或更新的桌面版本。
