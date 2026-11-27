@@ -44,6 +44,21 @@ test('recognizes fences in lists and blockquotes without leaking into prose', ()
   }
 });
 
+test('only list markers allowed to interrupt a paragraph change fence indentation', () => {
+  for (const marker of ['2. item', '3) item', '01.', '-   ']) {
+    const text = ['paragraph', marker, '   ~~~', 'code', '~~~', 'after'].join('\n');
+    assert.equal(isInMarkdownCode(text, text.indexOf('code')), true, text);
+    assert.equal(isInMarkdownCode(text, text.indexOf('after')), false, text);
+  }
+
+  for (const before of ['paragraph\n1. item', 'paragraph\n\n2. item',
+    '1. first\n2. sibling', 'heading\n===\n2. item']) {
+    const text = [before, '   ~~~', '   code', '   ~~~', 'after'].join('\n');
+    assert.equal(isInMarkdownCode(text, text.indexOf('code')), true, text);
+    assert.equal(isInMarkdownCode(text, text.indexOf('after')), false, text);
+  }
+});
+
 test('rejects delimiter-adjacent inline spaces and tabs while preserving inner spaces', () => {
   const span = { start: 0, end: 0 };
   for (const source of [' x', 'x ', '\tx', 'x\t', readFormula('$ x $').source]) {
@@ -128,6 +143,36 @@ test('protects list continuations and siblings across blank lines', () => {
 test('offers an actionable message for unsupported insertion positions', () => {
   assert.match(planEdit('段落', { start: 1, end: 1 }, { source: 'x', mode: 'block' }, '\n'), /空行/);
   assert.match(planEdit('abc', { start: 1, end: 1 }, { source: 'x', mode: 'inline' }, '\n'), /空格/);
+});
+
+test('autolinks and inline HTML keep a lazy paragraph inside a list', () => {
+  const formula = { source: 'x', mode: 'block' };
+  for (const before of [
+    '- <https://example.com>',
+    '- <user@example.com>',
+    '- <span class="x">item</span>',
+    '- item\n  <span class="x">',
+    '- item\n2. still prose',
+  ]) {
+    const text = before + '\nlazy continuation\n\n  second paragraph';
+    const offset = text.indexOf('\n\n') + 1;
+    assert.match(planEdit(text, { start: offset, end: offset }, formula, '\n'), /空行/, text);
+  }
+});
+
+test('HTML block starts do not establish a lazy list paragraph', () => {
+  const formula = { source: 'x', mode: 'block' };
+  for (const start of ['<div>', '<!--', '<span title="x > y">']) {
+    const before = '- ' + start + '\nprose';
+    const text = before + '\n\n  separate paragraph';
+    const offset = before.length + 1;
+    const edit = planEdit(text, { start: offset, end: offset }, formula, '\n');
+    assert.equal(apply(text, edit), before + '\n\n$$\nx\n$$\n\n  separate paragraph');
+  }
+  const htmlThenFence = '<div>\n~~~\nHTML contents\n\n~~~\nactual code\n~~~\nafter';
+  assert.equal(isInMarkdownCode(htmlThenFence, htmlThenFence.indexOf('HTML contents')), false);
+  assert.equal(isInMarkdownCode(htmlThenFence, htmlThenFence.indexOf('actual code')), true);
+  assert.equal(isInMarkdownCode(htmlThenFence, htmlThenFence.indexOf('after')), false);
 });
 
 function apply(text, edit) {

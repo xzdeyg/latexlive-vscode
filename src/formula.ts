@@ -62,18 +62,26 @@ interface ListItem {
 interface MarkdownContext {
   containers: ('quote' | ListItem)[];
   fence?: string;
+  htmlEnd?: RegExp;
   paragraph?: boolean;
 }
 
 const quotePrefix = /^ {0,3}> ?/;
 const thematicBreak = /^ {0,3}(?:(?:- *){3,}|(?:\* *){3,}|(?:_ *){3,})$/;
+const heading = /^ {0,3}#{1,6}(?: |$)/;
+const setextUnderline = /^ {0,3}(?:=+|-+) *$/;
+const blankLine = /^ *$/;
 
-function listItem(line: string): ListItem | undefined {
+function listItem(line: string, interruptsParagraph = false): ListItem | undefined {
   const prefix = /^( {0,3})([-+*]|\d{1,9}[.)])( +|$)/.exec(line);
   if (!prefix || thematicBreak.test(line)) {
     return;
   }
   const [, leading, marker, spaces] = prefix;
+  if (interruptsParagraph && (prefix[0].length === line.length ||
+      (marker.length > 1 && Number(marker.slice(0, -1)) !== 1))) {
+    return;
+  }
   const padding = spaces.length <= 4 && prefix[0].length < line.length ? spaces.length : 1;
   return { indent: leading.length + marker.length + padding, marker: marker.slice(-1) };
 }
@@ -87,12 +95,50 @@ function expandTabs(line: string): string {
   });
 }
 
-function isParagraphLine(line: string): boolean {
-  return /\S/.test(line) && !/^ {0,3}(?:>|<|#{1,6}(?: |$)|\x60{3,}|~{3,})/.test(line) &&
-    !thematicBreak.test(line) && !listItem(line);
+const blockTags = 'address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|' +
+  'dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|' +
+  'h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|' +
+  'ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul';
+const htmlBlockRules: readonly (readonly [RegExp, RegExp])[] = [
+  [/^<(?:pre|script|style|textarea)(?: |>|$)/i, /<\/(?:pre|script|style|textarea)>/i],
+  [/^<!--/, /-->/],
+  [/^<\?/, /\?>/],
+  [/^<![A-Za-z]/, />/],
+  [/^<!\[CDATA\[/, /\]\]>/],
+  [new RegExp('^</?(?:' + blockTags + ')(?: |/?>|$)', 'i'), blankLine],
+];
+const tagName = '(?!(?:pre|script|style|textarea)(?=[ />]|$))[a-z][a-z0-9-]*';
+const attribute = String.raw` +[a-z_:][a-z0-9_.:-]*(?: *= *(?:"[^"]*"|'[^']*'|[^ "'=<>\x60]+))?`;
+const standaloneTag = new RegExp('^(?:</' + tagName + ' *>|<' + tagName +
+  '(?:' + attribute + ')* */?>) *$', 'i');
+
+function htmlBlockEnd(line: string, paragraph: boolean): RegExp | undefined {
+  const html = /^ {0,3}(<.*)$/.exec(line)?.[1];
+  if (!html) {
+    return;
+  }
+  const rule = htmlBlockRules.find(([start]) => start.test(html));
+  if (rule) {
+    return rule[1];
+  }
+  // A standalone tag can start a block only outside an open paragraph.
+  return !paragraph && standaloneTag.test(html) ? blankLine : undefined;
 }
 
-function scanLine(content: string, context: MarkdownContext): boolean {
+function openingFence(line: string): string | undefined {
+  const opening = /^ {0,3}(\x60{3,}|~{3,})(.*)$/.exec(line);
+  if (opening && (opening[1][0] === '~' || !opening[2].includes('\x60'))) {
+    return opening[1];
+  }
+}
+
+function canContinueParagraph(line: string): boolean {
+  return /\S/.test(line) && !quotePrefix.test(line) && !heading.test(line) &&
+    !openingFence(line) && !thematicBreak.test(line) && !listItem(line, true) &&
+    !htmlBlockEnd(line, true);
+}
+
+function scanLine(content: string, context: MarkdownContext): 'code' | 'html' | undefined {
   let line = expandTabs(content);
   for (const [depth, container] of context.containers.entries()) {
     let prefix: number | undefined;
@@ -103,11 +149,14 @@ function scanLine(content: string, context: MarkdownContext): boolean {
     }
     if (prefix === undefined) {
       // An unindented prose line can continue the current list or quote paragraph.
-      if (context.paragraph && isParagraphLine(line)) {
-        return false;
+      const sibling = container !== 'quote' && listItem(line)?.marker === container.marker;
+      if (context.paragraph && !sibling && canContinueParagraph(line)) {
+        return;
       }
       context.containers.length = depth;
       context.fence = undefined;
+      context.htmlEnd = undefined;
+      context.paragraph = false;
       break;
     }
     line = line.slice(prefix);
@@ -119,32 +168,47 @@ function scanLine(content: string, context: MarkdownContext): boolean {
     if (closing && closing[0] === context.fence[0] && closing.length >= context.fence.length) {
       context.fence = undefined;
     }
-    return true;
+    return 'code';
+  }
+  if (context.htmlEnd) {
+    if (context.htmlEnd.test(line)) {
+      context.htmlEnd = undefined;
+    }
+    return 'html';
   }
 
   while (line) {
     const quote = quotePrefix.exec(line);
     if (quote) {
       context.containers.push('quote');
+      context.paragraph = false;
       line = line.slice(quote[0].length);
       continue;
     }
-    const item = listItem(line);
+    const item = listItem(line, context.paragraph);
     if (!item) {
       break;
     }
     context.containers.push(item);
+    context.paragraph = false;
     line = line.slice(item.indent);
   }
 
-  const opening = /^ {0,3}(\x60{3,}|~{3,})(.*)$/.exec(line);
-  if (opening && (opening[1][0] === '~' || !opening[2].includes('\x60'))) {
-    context.fence = opening[1];
+  const fence = openingFence(line);
+  if (fence) {
+    context.fence = fence;
     context.paragraph = false;
-    return true;
+    return 'code';
   }
-  context.paragraph = context.containers.length > 0 && isParagraphLine(line);
-  return false;
+  const htmlEnd = htmlBlockEnd(line, Boolean(context.paragraph));
+  if (htmlEnd) {
+    context.htmlEnd = htmlEnd.test(line) ? undefined : htmlEnd;
+    context.paragraph = false;
+    return 'html';
+  }
+  const wasParagraph = Boolean(context.paragraph);
+  context.paragraph = /\S/.test(line) && !heading.test(line) && !thematicBreak.test(line) &&
+    (wasParagraph ? !setextUnderline.test(line) : !line.startsWith('    '));
 }
 
 function contextBefore(text: string, lineStart: number): MarkdownContext {
@@ -158,8 +222,9 @@ function contextBefore(text: string, lineStart: number): MarkdownContext {
 export function isInMarkdownCode(text: string, offset: number): boolean {
   const line = lineAt(text, offset);
   const content = text.slice(line.start, line.end);
-  if (scanLine(content, contextBefore(text, line.start))) {
-    return true;
+  const block = scanLine(content, contextBefore(text, line.start));
+  if (block) {
+    return block === 'code';
   }
 
   const runs = [...content.matchAll(/\x60+/g)];
