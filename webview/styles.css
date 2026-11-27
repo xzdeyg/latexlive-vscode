@@ -1,0 +1,119 @@
+body {
+  padding: 0 20px;
+  color: var(--vscode-editor-foreground);
+  background: var(--vscode-editor-background);
+  font: var(--vscode-font-size) var(--vscode-font-family);
+}
+
+main {
+  max-width: 700px;
+  margin: 28px auto;
+}
+
+.header, .mode, .templates, footer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.header {
+  justify-content: space-between;
+}
+
+h1 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 600;
+}
+
+h2, label {
+  display: block;
+  margin: 0 0 7px;
+  font-size: inherit;
+  font-weight: 600;
+}
+
+.target, .notice {
+  color: var(--vscode-descriptionForeground);
+}
+
+.target {
+  margin: 8px 0 22px;
+  overflow-wrap: anywhere;
+}
+
+.templates {
+  margin-bottom: 17px;
+}
+
+button, textarea {
+  box-sizing: border-box;
+  border: 1px solid var(--vscode-input-border, var(--vscode-widget-border, transparent));
+  border-radius: 3px;
+  background: var(--vscode-input-background);
+  color: var(--vscode-input-foreground);
+}
+
+button {
+  padding: 4px 10px;
+  cursor: pointer;
+  font: inherit;
+}
+
+button:hover:not(:disabled) {
+  background: var(--vscode-toolbar-hoverBackground);
+}
+
+button[aria-pressed="true"] {
+  border-color: var(--vscode-focusBorder);
+}
+
+button:focus-visible, textarea:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: 1px;
+}
+
+button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+textarea {
+  width: 100%;
+  min-height: 104px;
+  padding: 9px;
+  resize: vertical;
+  font: var(--vscode-editor-font-size) / 1.5 var(--vscode-editor-font-family);
+}
+
+.feedback {
+  min-height: 1.25em;
+  margin: 6px 0 12px;
+  color: var(--vscode-errorForeground);
+  overflow-wrap: anywhere;
+}
+
+#preview {
+  min-height: 52px;
+  padding: 12px;
+  overflow: auto;
+  border: 1px solid var(--vscode-widget-border, var(--vscode-input-border, transparent));
+  border-radius: 3px;
+  background: var(--vscode-editorWidget-background);
+}
+
+footer {
+  justify-content: flex-end;
+  margin-top: 18px;
+}
+
+.primary {
+  min-width: 68px;
+  color: var(--vscode-button-foreground);
+  background: var(--vscode-button-background);
+}
+
+.primary:hover:not(:disabled) {
+  background: var(--vscode-button-hoverBackground);
+}

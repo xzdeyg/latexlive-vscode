@@ -1,0 +1,16 @@
+.gitignore
+.npm-cache/**
+.vscode/**
+node_modules/**
+scripts/**
+src/**
+test/**
+webview/**
+tsconfig.json
+package-lock.json
+latexlive-assistant-0.1.5.zip
+*.vsix
+系统设计.md
+设计审阅意见.md
+需求分析.md
+项目规划与可行性分析.md
