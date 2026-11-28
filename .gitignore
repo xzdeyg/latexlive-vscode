@@ -3,4 +3,5 @@
 /dist/
 /out/
 /.npm-cache/
+/.agents/skills/
 *.vsix
