@@ -28,6 +28,34 @@ export function readFormula(text: string): Formula | undefined {
   return { source, mode: delimiter === '$$' ? 'block' : 'inline' };
 }
 
+export function needsDisplayMode(source: string): boolean {
+  return /^\s*\\begin\s*\{(?:(?:equation|align|alignat|gather)\*?|split|CD)\}/.test(source);
+}
+
+export function readPastedFormula(text: string): Formula | undefined {
+  const source = text.trim();
+  const markdown = readFormula(source);
+  if (markdown) {
+    return markdown;
+  }
+  const open = source.slice(0, 2);
+  if (open === '\\(' || open === '\\[') {
+    const close = open === '\\(' ? '\\)' : '\\]';
+    const body = source.slice(2, -2).trim();
+    const mode = open === '\\(' ? 'inline' : 'block';
+    for (const match of source.matchAll(/\\[)\]]/g)) {
+      if (match[0] === close && !isEscaped(source, match.index)) {
+        return match.index === source.length - 2 && body && canWrap(body, mode === 'inline' ? '$' : '$$') ?
+          { source: body, mode } : undefined;
+      }
+    }
+  }
+  if (needsDisplayMode(source) || (/[\r\n]/.test(source) &&
+      /^\\begin\s*\{(?:aligned(?:at)?|gathered|[pBbVv]?matrix|smallmatrix|cases|array)\}/.test(source))) {
+    return { source, mode: 'block' };
+  }
+}
+
 function canWrap(source: string, delimiter: '$' | '$$'): boolean {
   if (delimiter === '$$') {
     return !source.includes('$$');

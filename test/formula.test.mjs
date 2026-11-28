@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { planEdit, readFormula } from '../src/formula.ts';
+import { planEdit, readFormula, readPastedFormula } from '../src/formula.ts';
 import { isInMarkdownCode } from '../src/markdown.ts';
 
 test('reads one complete formula and preserves spaces and LaTeX escapes', () => {
@@ -14,6 +14,24 @@ test('reads one complete formula and preserves spaces and LaTeX escapes', () => 
   });
   for (const selection of ['x', '$a$ $b$', '$a\nb$', '$$$a$$$', '$a\\$', '$   $']) {
     assert.equal(readFormula(selection), undefined, selection);
+  }
+});
+
+test('imports TeX delimiters and selects block mode for bare display environments', () => {
+  assert.deepEqual(readPastedFormula(String.raw` \( \alpha + x \) `), {
+    source: String.raw`\alpha + x`, mode: 'inline',
+  });
+  const source = String.raw`\begin{align*}a &= b \\ c &= d\end{align*}`;
+  assert.deepEqual(readPastedFormula(String.raw`\[ ${source} \]`), { source, mode: 'block' });
+  assert.deepEqual(readPastedFormula(source), { source, mode: 'block' });
+  assert.equal(readFormula(source), undefined);
+  const cases = String.raw`\begin{cases}
+x, & x \ge 0 \\
+0, & x < 0
+\end{cases}`;
+  assert.deepEqual(readPastedFormula(cases), { source: cases, mode: 'block' });
+  for (const invalid of [String.raw`\(x\) \(y\)`, String.raw`\[x\\]`, String.raw`\( \)`]) {
+    assert.equal(readPastedFormula(invalid), undefined, invalid);
   }
 });
 

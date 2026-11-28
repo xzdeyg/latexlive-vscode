@@ -154,11 +154,38 @@ function html(webview: vscode.Webview, resources: vscode.Uri): string {
       </div>
     </div>
     <p id="target" class="target"></p>
-    <div id="templates" class="templates" role="group" aria-label="公式模板"></div>
-    <label for="source">LaTeX 源码</label>
+    <fieldset id="formula-tools" class="formula-tools" aria-label="公式工具">
+      <div class="tool-row">
+        <label for="category">公式工具</label>
+        <select id="category"></select>
+      </div>
+      <div id="templates" class="templates" role="group" aria-label="公式模板"></div>
+      <div class="tool-row">
+        <select id="environment" aria-label="公式环境"></select>
+        <label id="array-columns" class="tool-field" hidden>
+          列对齐 <input id="columns" type="text" value="cc" size="5" spellcheck="false" title="l 左对齐，c 居中，r 右对齐">
+        </label>
+        <button id="apply-environment" type="button" hidden>应用环境</button>
+        <select id="math-font" aria-label="公式字体"></select>
+        <select id="math-size" aria-label="公式字号"></select>
+        <select id="math-color" aria-label="公式颜色"></select>
+      </div>
+      <div id="custom-color" class="tool-row" hidden>
+        <label for="color-value">自定义 RGB</label>
+        <input id="color-value" type="text" placeholder="#3366CC 或 51, 102, 204" spellcheck="false">
+        <button id="apply-color" type="button">应用颜色</button>
+      </div>
+    </fieldset>
+    <div class="section-heading">
+      <label for="source">LaTeX 源码</label>
+      <select id="source-zoom" aria-label="源码显示缩放"></select>
+    </div>
     <textarea id="source" spellcheck="false" aria-describedby="feedback"></textarea>
     <p id="feedback" class="feedback" role="status"></p>
-    <h2 id="preview-heading">公式预览</h2>
+    <div class="section-heading">
+      <h2 id="preview-heading">公式预览</h2>
+      <select id="preview-zoom" aria-label="预览显示缩放"></select>
+    </div>
     <div id="preview" role="region" aria-labelledby="preview-heading"></div>
     <p id="notice" class="notice" hidden>VS Code 的 Markdown 数学预览已关闭。</p>
     <footer>

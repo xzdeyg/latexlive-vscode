@@ -34,7 +34,7 @@
   },
   "scripts": {
     "build": "tsc --noEmit && node scripts/build.mjs",
-    "test": "node --test test/formula.test.mjs",
+    "test": "node --test test/*.test.mjs",
     "vscode:prepublish": "npm run build",
     "package": "vsce package --no-dependencies --skip-license"
   },
