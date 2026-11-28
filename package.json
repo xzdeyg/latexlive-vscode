@@ -34,13 +34,13 @@
   },
   "scripts": {
     "build": "tsc --noEmit && node scripts/build.mjs",
-    "test": "node --test test/formula.test.mjs",
+    "test": "node --test test/*.test.mjs",
     "vscode:prepublish": "npm run build",
     "package": "vsce package --no-dependencies --skip-license"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",
-    "@types/vscode": "^1.100.0",
+    "@types/vscode": "^1.146.0",
     "@vscode/vsce": "^4.1.1",
     "esbuild": "^0.28.2",
     "katex": "^0.19.1",

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { isInMarkdownCode, planEdit, readFormula } from '../src/formula.ts';
+import { planEdit, readFormula, readPastedFormula } from '../src/formula.ts';
+import { isInMarkdownCode } from '../src/markdown.ts';
 
 test('reads one complete formula and preserves spaces and LaTeX escapes', () => {
   assert.deepEqual(readFormula('$  \\sqrt{x} + \\$  $'), {
@@ -16,6 +17,24 @@ test('reads one complete formula and preserves spaces and LaTeX escapes', () => 
   }
 });
 
+test('imports TeX delimiters and selects block mode for bare display environments', () => {
+  assert.deepEqual(readPastedFormula(String.raw` \( \alpha + x \) `), {
+    source: String.raw`\alpha + x`, mode: 'inline',
+  });
+  const source = String.raw`\begin{align*}a &= b \\ c &= d\end{align*}`;
+  assert.deepEqual(readPastedFormula(String.raw`\[ ${source} \]`), { source, mode: 'block' });
+  assert.deepEqual(readPastedFormula(source), { source, mode: 'block' });
+  assert.equal(readFormula(source), undefined);
+  const cases = String.raw`\begin{cases}
+x, & x \ge 0 \\
+0, & x < 0
+\end{cases}`;
+  assert.deepEqual(readPastedFormula(cases), { source: cases, mode: 'block' });
+  for (const invalid of [String.raw`\(x\) \(y\)`, String.raw`\[x\\]`, String.raw`\( \)`]) {
+    assert.equal(readPastedFormula(invalid), undefined, invalid);
+  }
+});
+
 test('recognizes backtick spans and paired Markdown fences', () => {
   const text = '正文 ``x ` y``\n````js\n```\nlet x = 1;\n````\n正文\n~~~ txt\nhere\n~~~~\n继续。';
   assert.equal(isInMarkdownCode(text, text.indexOf(' y')), true);
@@ -23,6 +42,15 @@ test('recognizes backtick spans and paired Markdown fences', () => {
   assert.equal(isInMarkdownCode(text, text.indexOf('here')), true);
   assert.equal(isInMarkdownCode(text, text.indexOf('继续')), false);
   assert.equal(isInMarkdownCode('one ` unpaired', 10), false);
+});
+
+test('checks both selection ends using the same Markdown context', () => {
+  const text = '正文 `inline`\n~~~\ncode\n~~~\n更多 `code span` 和正文';
+  const afterFence = text.indexOf('更多');
+  assert.equal(isInMarkdownCode(text, 0, text.indexOf('inline')), true);
+  assert.equal(isInMarkdownCode(text, 0, text.indexOf('\ncode') + 1), true);
+  assert.equal(isInMarkdownCode(text, afterFence, text.indexOf('code span')), true);
+  assert.equal(isInMarkdownCode(text, 0, afterFence), false);
 });
 
 test('recognizes fences in lists and blockquotes without leaking into prose', () => {
@@ -41,6 +69,21 @@ test('recognizes fences in lists and blockquotes without leaking into prose', ()
     assert.equal(isInMarkdownCode(text, text.indexOf('demo')), true, text);
     assert.equal(isInMarkdownCode(text, text.indexOf('正文')), false, text);
     assert.equal(isInMarkdownCode(text, text.lastIndexOf('正文')), false, text);
+  }
+});
+
+test('only list markers allowed to interrupt a paragraph change fence indentation', () => {
+  for (const marker of ['2. item', '3) item', '01.', '-   ']) {
+    const text = ['paragraph', marker, '   ~~~', 'code', '~~~', 'after'].join('\n');
+    assert.equal(isInMarkdownCode(text, text.indexOf('code')), true, text);
+    assert.equal(isInMarkdownCode(text, text.indexOf('after')), false, text);
+  }
+
+  for (const before of ['paragraph\n1. item', 'paragraph\n\n2. item',
+    '1. first\n2. sibling', 'heading\n===\n2. item']) {
+    const text = [before, '   ~~~', '   code', '   ~~~', 'after'].join('\n');
+    assert.equal(isInMarkdownCode(text, text.indexOf('code')), true, text);
+    assert.equal(isInMarkdownCode(text, text.indexOf('after')), false, text);
   }
 });
 
@@ -94,6 +137,16 @@ test('moves the caret to the next line after replacing a block', () => {
   assert.equal(eofEdit.caret, eofEdit.replacement.length);
 });
 
+test('plans caret movement without a write for an unchanged formula', () => {
+  const source = '$x$';
+  assert.deepEqual(planEdit(source, { start: 0, end: source.length }, { source: 'x', mode: 'inline' }, '\n'),
+    { start: 0, end: source.length, caret: source.length, replacement: undefined });
+  const block = '$$\nx\n$$\n';
+  const end = block.length - 1;
+  assert.deepEqual(planEdit(block, { start: 0, end }, { source: 'x', mode: 'block' }, '\n'),
+    { start: 0, end, caret: block.length, replacement: undefined });
+});
+
 test('protects list continuations and siblings across blank lines', () => {
   const formula = { source: 'x', mode: 'block' };
   for (const [before, blank, after] of [
@@ -130,7 +183,38 @@ test('offers an actionable message for unsupported insertion positions', () => {
   assert.match(planEdit('abc', { start: 1, end: 1 }, { source: 'x', mode: 'inline' }, '\n'), /空格/);
 });
 
+test('autolinks and inline HTML keep a lazy paragraph inside a list', () => {
+  const formula = { source: 'x', mode: 'block' };
+  for (const before of [
+    '- <https://example.com>',
+    '- <user@example.com>',
+    '- <span class="x">item</span>',
+    '- item\n  <span class="x">',
+    '- item\n2. still prose',
+  ]) {
+    const text = before + '\nlazy continuation\n\n  second paragraph';
+    const offset = text.indexOf('\n\n') + 1;
+    assert.match(planEdit(text, { start: offset, end: offset }, formula, '\n'), /空行/, text);
+  }
+});
+
+test('HTML block starts do not establish a lazy list paragraph', () => {
+  const formula = { source: 'x', mode: 'block' };
+  for (const start of ['<div>', '<!--', '<span title="x > y">']) {
+    const before = '- ' + start + '\nprose';
+    const text = before + '\n\n  separate paragraph';
+    const offset = before.length + 1;
+    const edit = planEdit(text, { start: offset, end: offset }, formula, '\n');
+    assert.equal(apply(text, edit), before + '\n\n$$\nx\n$$\n\n  separate paragraph');
+  }
+  const htmlThenFence = '<div>\n~~~\nHTML contents\n\n~~~\nactual code\n~~~\nafter';
+  assert.equal(isInMarkdownCode(htmlThenFence, htmlThenFence.indexOf('HTML contents')), false);
+  assert.equal(isInMarkdownCode(htmlThenFence, htmlThenFence.indexOf('actual code')), true);
+  assert.equal(isInMarkdownCode(htmlThenFence, htmlThenFence.indexOf('after')), false);
+});
+
 function apply(text, edit) {
   assert.equal(typeof edit, 'object');
-  return text.slice(0, edit.start) + edit.replacement + text.slice(edit.end);
+  return edit.replacement === undefined ? text :
+    text.slice(0, edit.start) + edit.replacement + text.slice(edit.end);
 }

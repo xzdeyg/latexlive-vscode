@@ -1,15 +1,12 @@
+import { isEscaped, lineAt, splitsList, type Span } from './markdown.ts';
+
 export interface Formula {
   source: string;
   mode: 'inline' | 'block';
 }
 
-export interface Span {
-  start: number;
-  end: number;
-}
-
 interface FormulaEdit extends Span {
-  replacement: string;
+  replacement?: string;
   caret: number;
 }
 
@@ -31,12 +28,32 @@ export function readFormula(text: string): Formula | undefined {
   return { source, mode: delimiter === '$$' ? 'block' : 'inline' };
 }
 
-function isEscaped(text: string, index: number): boolean {
-  let start = index;
-  while (text[start - 1] === '\\') {
-    start--;
+export function needsDisplayMode(source: string): boolean {
+  return /^\s*\\begin\s*\{(?:(?:equation|align|alignat|gather)\*?|split|CD)\}/.test(source);
+}
+
+export function readPastedFormula(text: string): Formula | undefined {
+  const source = text.trim();
+  const markdown = readFormula(source);
+  if (markdown) {
+    return markdown;
   }
-  return (index - start) % 2 === 1;
+  const open = source.slice(0, 2);
+  if (open === '\\(' || open === '\\[') {
+    const close = open === '\\(' ? '\\)' : '\\]';
+    const body = source.slice(2, -2).trim();
+    const mode = open === '\\(' ? 'inline' : 'block';
+    for (const match of source.matchAll(/\\[)\]]/g)) {
+      if (match[0] === close && !isEscaped(source, match.index)) {
+        return match.index === source.length - 2 && body && canWrap(body, mode === 'inline' ? '$' : '$$') ?
+          { source: body, mode } : undefined;
+      }
+    }
+  }
+  if (needsDisplayMode(source) || (/[\r\n]/.test(source) &&
+      /^\\begin\s*\{(?:aligned(?:at)?|gathered|[pBbVv]?matrix|smallmatrix|cases|array)\}/.test(source))) {
+    return { source, mode: 'block' };
+  }
 }
 
 function canWrap(source: string, delimiter: '$' | '$$'): boolean {
@@ -45,158 +62,6 @@ function canWrap(source: string, delimiter: '$' | '$$'): boolean {
   }
   return !/[\r\n]/.test(source) && !isEscaped(source, source.length) &&
     !Array.from(source.matchAll(/\$/g)).some(match => !isEscaped(source, match.index));
-}
-
-function lineAt(text: string, offset: number): Span {
-  const start = text.slice(0, offset).lastIndexOf('\n') + 1;
-  const next = text.indexOf('\n', offset);
-  const end = next < 0 ? text.length : next - Number(text[next - 1] === '\r');
-  return { start, end };
-}
-
-interface ListItem {
-  indent: number;
-  marker: string;
-}
-
-interface MarkdownContext {
-  containers: ('quote' | ListItem)[];
-  fence?: string;
-  paragraph?: boolean;
-}
-
-const quotePrefix = /^ {0,3}> ?/;
-const thematicBreak = /^ {0,3}(?:(?:- *){3,}|(?:\* *){3,}|(?:_ *){3,})$/;
-
-function listItem(line: string): ListItem | undefined {
-  const prefix = /^( {0,3})([-+*]|\d{1,9}[.)])( +|$)/.exec(line);
-  if (!prefix || thematicBreak.test(line)) {
-    return;
-  }
-  const [, leading, marker, spaces] = prefix;
-  const padding = spaces.length <= 4 && prefix[0].length < line.length ? spaces.length : 1;
-  return { indent: leading.length + marker.length + padding, marker: marker.slice(-1) };
-}
-
-function expandTabs(line: string): string {
-  let extra = 0;
-  return line.replace(/\t/g, (_, index: number) => {
-    const width = 4 - (index + extra) % 4;
-    extra += width - 1;
-    return ' '.repeat(width);
-  });
-}
-
-function isParagraphLine(line: string): boolean {
-  return /\S/.test(line) && !/^ {0,3}(?:>|<|#{1,6}(?: |$)|\x60{3,}|~{3,})/.test(line) &&
-    !thematicBreak.test(line) && !listItem(line);
-}
-
-function scanLine(content: string, context: MarkdownContext): boolean {
-  let line = expandTabs(content);
-  for (const [depth, container] of context.containers.entries()) {
-    let prefix: number | undefined;
-    if (container === 'quote') {
-      prefix = quotePrefix.exec(line)?.[0].length;
-    } else if (!line.trim() || line.startsWith(' '.repeat(container.indent))) {
-      prefix = container.indent;
-    }
-    if (prefix === undefined) {
-      // An unindented prose line can continue the current list or quote paragraph.
-      if (context.paragraph && isParagraphLine(line)) {
-        return false;
-      }
-      context.containers.length = depth;
-      context.fence = undefined;
-      break;
-    }
-    line = line.slice(prefix);
-  }
-
-  // Container-looking text inside a fence is code. Only the original containers affect its scope.
-  if (context.fence) {
-    const closing = /^ {0,3}(\x60{3,}|~{3,}) *$/.exec(line)?.[1];
-    if (closing && closing[0] === context.fence[0] && closing.length >= context.fence.length) {
-      context.fence = undefined;
-    }
-    return true;
-  }
-
-  while (line) {
-    const quote = quotePrefix.exec(line);
-    if (quote) {
-      context.containers.push('quote');
-      line = line.slice(quote[0].length);
-      continue;
-    }
-    const item = listItem(line);
-    if (!item) {
-      break;
-    }
-    context.containers.push(item);
-    line = line.slice(item.indent);
-  }
-
-  const opening = /^ {0,3}(\x60{3,}|~{3,})(.*)$/.exec(line);
-  if (opening && (opening[1][0] === '~' || !opening[2].includes('\x60'))) {
-    context.fence = opening[1];
-    context.paragraph = false;
-    return true;
-  }
-  context.paragraph = context.containers.length > 0 && isParagraphLine(line);
-  return false;
-}
-
-function contextBefore(text: string, lineStart: number): MarkdownContext {
-  const context: MarkdownContext = { containers: [] };
-  for (const line of text.slice(0, lineStart).split(/\r?\n/).slice(0, -1)) {
-    scanLine(line, context);
-  }
-  return context;
-}
-
-export function isInMarkdownCode(text: string, offset: number): boolean {
-  const line = lineAt(text, offset);
-  const content = text.slice(line.start, line.end);
-  if (scanLine(content, contextBefore(text, line.start))) {
-    return true;
-  }
-
-  const runs = [...content.matchAll(/\x60+/g)];
-  for (let index = 0; index < runs.length; index++) {
-    const open = runs[index];
-    const length = open[0].length - Number(isEscaped(content, open.index));
-    if (!length) {
-      continue;
-    }
-    const close = runs.findIndex((run, candidate) => candidate > index && run[0].length === length);
-    if (close !== -1) {
-      if (offset - line.start > open.index && offset - line.start < runs[close].index + length) {
-        return true;
-      }
-      index = close;
-    }
-  }
-  return false;
-}
-
-function splitsList(text: string, line: Span): boolean {
-  const context = contextBefore(text, line.start);
-  const root = context.containers[0];
-  if (!root || root === 'quote') {
-    return false;
-  }
-  const indent = ' '.repeat(root.indent);
-  const current = expandTabs(text.slice(line.start, line.end));
-  if (current.trim() && (context.paragraph || current.startsWith(indent))) {
-    return true;
-  }
-  const next = text.slice(line.end).split(/\r?\n/).find(content => content.trim());
-  if (!next) {
-    return false;
-  }
-  const nextLine = expandTabs(next);
-  return nextLine.startsWith(indent) || listItem(nextLine)?.marker === root.marker;
 }
 
 export function planEdit(text: string, span: Span, formula: Formula, eol: string): FormulaEdit | string {
@@ -217,7 +82,7 @@ export function planEdit(text: string, span: Span, formula: Formula, eol: string
       return '请在行内公式与相邻的英文、数字或定界符之间留出空格。';
     }
     const replacement = '$' + source + '$';
-    return { ...span, replacement, caret: start + replacement.length };
+    return makeEdit(text, span, replacement, start + replacement.length);
   }
 
   const sourceLines = source.replace(/\r\n|\r|\n/g, eol);
@@ -230,7 +95,7 @@ export function planEdit(text: string, span: Span, formula: Formula, eol: string
   if (readFormula(text.slice(start, end))?.mode === 'block' &&
       first.start === start && last.end === end) {
     const replacement = end === text.length ? block + eol : block;
-    return { ...span, replacement, caret: start + block.length + eol.length };
+    return makeEdit(text, span, replacement, start + block.length + eol.length);
   }
   if (first.start !== last.start ||
       !/^ {0,3}$/.test(text.slice(first.start, start) + text.slice(end, first.end)) ||
@@ -243,9 +108,10 @@ export function planEdit(text: string, span: Span, formula: Formula, eol: string
   const after = nextOffset <= text.length ? lineAt(text, nextOffset) : undefined;
   const paddingBefore = before && text.slice(before.start, before.end).trim() ? eol : '';
   const paddingAfter = !after || text.slice(after.start, after.end).trim() ? eol : '';
-  return {
-    ...first,
-    replacement: paddingBefore + block + paddingAfter,
-    caret: first.start + paddingBefore.length + block.length + eol.length,
-  };
+  return makeEdit(text, first, paddingBefore + block + paddingAfter,
+    first.start + paddingBefore.length + block.length + eol.length);
+}
+
+function makeEdit(text: string, span: Span, replacement: string, caret: number): FormulaEdit {
+  return { ...span, caret, replacement: text.slice(span.start, span.end) === replacement ? undefined : replacement };
 }

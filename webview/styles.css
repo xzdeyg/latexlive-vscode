@@ -10,7 +10,7 @@ main {
   margin: 28px auto;
 }
 
-.header, .mode, .templates, footer {
+.header, .mode, .tool-row, .section-heading, .template-buttons, footer {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -43,11 +43,62 @@ h2, label {
   overflow-wrap: anywhere;
 }
 
-.templates {
-  margin-bottom: 17px;
+.formula-tools {
+  padding: 0;
+  margin: 0 0 16px;
+  min-width: 0;
+  border: none;
 }
 
-button, textarea {
+.templates {
+  max-height: 238px;
+  overflow-y: auto;
+  margin: 8px 0;
+  padding: 9px;
+  border: 1px solid var(--vscode-widget-border, var(--vscode-input-border, transparent));
+  border-radius: 3px;
+}
+
+.template-section + .template-section {
+  margin-top: 12px;
+}
+
+.template-section h2 {
+  color: var(--vscode-descriptionForeground);
+}
+
+.template-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 36px;
+  min-height: 36px;
+}
+
+.template-button .katex-display {
+  margin: 0;
+}
+
+.tool-field {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.tool-row label, .section-heading label, .section-heading h2 {
+  margin: 0;
+}
+
+.tool-row[hidden], .tool-field[hidden] {
+  display: none;
+}
+
+.section-heading {
+  justify-content: space-between;
+  margin-bottom: 7px;
+}
+
+button, textarea, input, select {
   box-sizing: border-box;
   border: 1px solid var(--vscode-input-border, var(--vscode-widget-border, transparent));
   border-radius: 3px;
@@ -55,10 +106,13 @@ button, textarea {
   color: var(--vscode-input-foreground);
 }
 
-button {
+button, input, select {
   padding: 4px 10px;
-  cursor: pointer;
   font: inherit;
+}
+
+button, select {
+  cursor: pointer;
 }
 
 button:hover:not(:disabled) {
@@ -69,12 +123,12 @@ button[aria-pressed="true"] {
   border-color: var(--vscode-focusBorder);
 }
 
-button:focus-visible, textarea:focus-visible {
+button:focus-visible, textarea:focus-visible, input:focus-visible, select:focus-visible {
   outline: 1px solid var(--vscode-focusBorder);
   outline-offset: 1px;
 }
 
-button:disabled {
+button:disabled, select:disabled, input:disabled {
   opacity: 0.55;
   cursor: default;
 }
@@ -85,6 +139,7 @@ textarea {
   padding: 9px;
   resize: vertical;
   font: var(--vscode-editor-font-size) / 1.5 var(--vscode-editor-font-family);
+  font-size: calc(var(--vscode-editor-font-size) * var(--source-zoom, 1));
 }
 
 .feedback {
@@ -101,6 +156,7 @@ textarea {
   border: 1px solid var(--vscode-widget-border, var(--vscode-input-border, transparent));
   border-radius: 3px;
   background: var(--vscode-editorWidget-background);
+  font-size: calc(var(--vscode-font-size) * var(--preview-zoom, 1));
 }
 
 footer {
