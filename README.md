@@ -4,25 +4,21 @@
 
 ## 当前进度
 
-截至 2026 年 11 月 28 日，首版功能已实现，`v0.1.0` 处于发布前验收阶段。[GitHub 首版里程碑](https://github.com/xzdeyg/latexlive-vscode/milestone/1)
-
-- **已合入 `main`。** 公式面板、离线预览、插入与选区编辑，以及第一轮 Markdown 边界修复。远端 `main` 指向 `6a5d71e`。[首版实现](https://github.com/xzdeyg/latexlive-vscode/pull/1) · [第一轮修复](https://github.com/xzdeyg/latexlive-vscode/pull/2)
-- **本地待合入。** `fix/markdown-container-boundaries` 上的 `8d24131` 修复了第二轮审查发现的列表续行和代码围栏识别问题，已通过 13 项单元测试和隔离的 VS Code 安装回归。[第二轮审查](https://github.com/xzdeyg/latexlive-vscode/pull/2#pullrequestreview-6090986254)
-- **发布待完成。** 本地已生成可安装的 `latexlive-vscode-0.1.0.vsix`。远端已有规划标签 `plan/v0.1.0`。合入最新修复后，需手工验证 Windows 中文输入法实际选词与提交后的续写，并对拟发布的安装包完成断网验收。[GitHub 标签](https://github.com/xzdeyg/latexlive-vscode/tags)
+首版 `v0.1.0` 已发布。版本记录和 VSIX 安装包见 GitHub Releases。[首版里程碑](https://github.com/xzdeyg/latexlive-vscode/milestone/1) · [GitHub Releases](https://github.com/xzdeyg/latexlive-vscode/releases)
 
 ## 安装和使用
 
 使用 VS Code 1.148 或更新的桌面版本。
 
 1. 下载发布页 Assets 中的 `.vsix`，或从源码打包。在 VS Code 的扩展视图中选择“从 VSIX 安装”，打开该文件。[GitHub Releases](https://github.com/xzdeyg/latexlive-vscode/releases)
-2. 在 Markdown 正文中放置光标，或选中一条完整公式。通过命令面板运行“打开或编辑公式”，也可以在 Windows 上依次按 `Ctrl+K`、`Ctrl+Alt+M`。
-3. 输入或粘贴 LaTeX，也可点选公式模板。选择行内或块级模式，预览后按 `Ctrl+Enter` 回填，或按 `Esc` 取消。新建块级公式请在段落之间的空行操作。
+2. 在 Markdown 正文中放置光标，或选中一条完整公式。通过命令面板运行“打开或编辑公式”，也可以在 Windows 上先按 `Ctrl+K` 并松开，再按 `Ctrl+M`。
+3. 输入或粘贴 LaTeX，也可点击“选择公式”，按名称、符号或 LaTeX 命令搜索模板。用 `↑`、`↓` 移动到要插入的公式，按 `Enter` 插入源码。选择行内或块级模式，预览后按 `Ctrl+Enter` 回填。`Esc` 先关闭打开的选择器，再按一次取消编辑，焦点随即回到正文，可以直接续写或再按一次 `Ctrl+K` `Ctrl+M`。新建块级公式请在段落之间的空行操作。
 
 一次撤销即可恢复本次编辑。原笔记关闭或内容变化时，面板保留草稿。回到目标笔记选好位置，重新运行同一条命令。
 
 ### 公式与环境
 
-- “公式工具”下拉菜单按十类整理符号与模板，包含希腊字母、微分、三角函数、重积分、括号和多种矩阵。选中一段源码再点击结构模板，可以用选区填入模板。
+- 上标、下标、分式和根号可一键插入。选择器支持按分类浏览公式预览，输入关键词会搜索全部分类。先选中一段源码再插入结构模板，可以用选区填入模板。
 - “环境”支持对齐、居中、分段、长等式分行与数组列对齐。选择 `array` 时可用 `l`、`c`、`r` 指定各列对齐方式。公式字体、字号、预设颜色和自定义 RGB 可应用到源码选区。
 - 可粘贴 `$…$`、`$$…$$`、`\(…\)` 或 `\[…\]` 包裹的公式。直接粘贴 `equation`、`align` 或多行 `cases` 等环境时，面板会选择块级模式。
 - 回填使用 Markdown 的 `$…$` 或 `$$…$$` 语法。打开 VS Code 的 Markdown 预览即可查看公式。预览依赖 VS Code 的 `markdown.math.enabled` 设置。

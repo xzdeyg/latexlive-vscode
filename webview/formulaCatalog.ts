@@ -38,6 +38,8 @@ f(x) &= □ \\
 g(x) &= b
 \end{align*}`, 'a', true);
 
+export const quickShortcuts = [superscript, subscript, fraction, root] as const;
+
 const integrals = [
   ['积分', 'int', 'a', tex`\,\mathrm{d}x`], ['二重积分', 'iint', 'D', tex`\,\mathrm{d}A`],
   ['三重积分', 'iiint', 'V', tex`\,\mathrm{d}V`], ['闭合曲线积分', 'oint', 'C', tex`\,\mathrm{d}z`],
@@ -56,7 +58,7 @@ const functions = (names: readonly string[], named: readonly string[], exponent 
 
 export const categories: readonly Category[] = [
   { label: '常用', groups: [{ shortcuts: [
-    superscript, subscript, fraction, root, snippet('求和', tex`\sum_{□=1}^{n} a_i`, 'i'),
+    ...quickShortcuts, snippet('求和', tex`\sum_{□=1}^{n} a_i`, 'i'),
     snippet('积分', tex`\int_{□}^{b} f(x)\,\mathrm{d}x`, 'a'), roundMatrix,
     { label: '希腊字母 α', template: tex`\alpha` }, limit, binomial, piecewise, alignedEquations,
   ] }] },
@@ -253,6 +255,73 @@ c & d
     ] },
   ] },
 ];
+
+const searchAliases: Readonly<Record<string, string>> = {
+  frac: '分数 分数线 fraction',
+  sqrt: '平方根 开方 radical square root',
+  sum: '加总 summation',
+  int: '定积分 integral',
+  alpha: '阿尔法',
+  beta: '贝塔',
+  leftarrow: '左箭头 向左箭头',
+  to: '右箭头 向右箭头',
+  le: '小于等于',
+  ge: '大于等于',
+  ne: '不等于',
+};
+
+const catalogIndex = categories.map(category => category.groups.flatMap(group =>
+  group.shortcuts.map(shortcut => {
+    const commands = [...shortcut.template.matchAll(/\\begin\{([A-Za-z]+\*?)\}|\\([A-Za-z]+)/g)]
+      .filter(match => match[2] !== 'end');
+    const names = commands.map(([, environment, command]) => environment ?? command);
+    return {
+      shortcut,
+      category: category.label,
+      group: group.label,
+      notation: commands[0]?.[0] ?? shortcut.template,
+      names,
+      aliases: searchAliases[names[0]] ?? '',
+      label: shortcut.label.normalize('NFKC').toLowerCase(),
+      key: JSON.stringify([shortcut.template, shortcut.example || 'x', Boolean(shortcut.block)]),
+    };
+  })),
+);
+
+type CatalogEntry = typeof catalogIndex[number][number];
+
+function score(entry: CatalogEntry, term: string): number {
+  const normalized = term.normalize('NFKC');
+  const keyword = normalized.toLowerCase();
+  const command = normalized.replace(/^\\/, '');
+  if (entry.shortcut.label === term || entry.shortcut.template === normalized) return 8;
+  if (entry.names[0] === command || entry.notation === normalized) return 7;
+  if (entry.names.includes(command)) return 6;
+  if (entry.label.includes(keyword) || entry.aliases.includes(keyword)) return 5;
+  const explicitCommand = normalized.startsWith('\\');
+  const template = explicitCommand ? entry.shortcut.template : entry.shortcut.template.toLowerCase();
+  if (template.includes(explicitCommand ? normalized : keyword)) return 3;
+  if (entry.category === normalized || entry.group === normalized) return 1;
+  return 0;
+}
+
+export function findShortcuts(query: string, categoryIndex: number): readonly CatalogEntry[] {
+  const trimmed = query.trim();
+  if (!trimmed) return catalogIndex[categoryIndex];
+
+  const terms = trimmed.split(/\s+/);
+  const matches = catalogIndex.flat().flatMap(entry => {
+    const scores = terms.map(term => score(entry, term));
+    return scores.includes(0) ? [] : [{ entry, score: scores.reduce((total, value) => total + value, 0) }];
+  });
+  matches.sort((a, b) => b.score - a.score);
+  const seen = new Set<string>();
+  return matches.map(match => match.entry).filter(entry => {
+    if (seen.has(entry.key)) return false;
+    seen.add(entry.key);
+    return true;
+  });
+}
 
 export const fonts = [
   ['常规', 'mathrm', 'ABC'], ['加粗', 'mathbf', 'v'], ['粗体符号', 'boldsymbol', tex`\alpha`],

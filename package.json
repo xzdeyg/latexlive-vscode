@@ -2,7 +2,7 @@
   "name": "latexlive-vscode",
   "displayName": "LaTeXLive for VS Code",
   "description": "在 Markdown 笔记中输入、预览和插入 LaTeX 公式。",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "publisher": "xzdeyg",
   "engines": {
     "vscode": "^1.148.0"
@@ -27,7 +27,7 @@
     "keybindings": [
       {
         "command": "latexlive.openFormula",
-        "key": "ctrl+k ctrl+alt+m",
+        "key": "ctrl+k ctrl+m",
         "when": "editorTextFocus && editorLangId == markdown && !editorReadonly"
       }
     ]

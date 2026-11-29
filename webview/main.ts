@@ -105,6 +105,7 @@ for (const button of modeButtons) {
 
 function apply(): void {
   if (!submit.disabled && !composing) {
+    feedback.textContent = '';
     updateControls(true, false);
     vscode.postMessage({ type: 'submit', formula: { source: input.value, mode } });
   }

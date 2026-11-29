@@ -129,10 +129,11 @@ function readLayout(source: string): { columns: number[]; hasComment: boolean } 
   return { columns, hasComment };
 }
 
-function wholeEnvironment(source: string): { name: string; body: string } | undefined {
+function wholeEnvironment(source: string, range: Span): { name: string; body: Span } | undefined {
+  const text = source.slice(range.start, range.end);
   const stack: string[] = [];
   let bodyStart = 0;
-  for (const match of source.matchAll(texTokens)) {
+  for (const match of text.matchAll(texTokens)) {
     const [token, , command, name] = match;
     if (command === 'begin') {
       if (!stack.length) {
@@ -142,25 +143,37 @@ function wholeEnvironment(source: string): { name: string; body: string } | unde
       stack.push(name);
     } else if (command === 'end') {
       if (stack.pop() !== name) return;
-      if (!stack.length && match.index + token.length === source.length) {
-        return { name, body: source.slice(bodyStart, match.index) };
+      if (!stack.length && match.index + token.length === text.length) {
+        return { name, body: { start: range.start + bodyStart, end: range.start + match.index } };
       }
     }
   }
 }
 
-function editableBody(source: string): string {
-  const outer = wholeEnvironment(source);
-  if (!outer) return source;
+function trimSpan(source: string, range: Span): Span {
+  const text = source.slice(range.start, range.end).trimStart();
+  const start = range.end - text.length;
+  return { start, end: start + text.trimEnd().length };
+}
+
+function editableBody(source: string, range: Span): Span {
+  const trimmed = trimSpan(source, range);
+  const outer = wholeEnvironment(source, trimmed);
+  if (!outer) return trimmed;
+  const body = trimSpan(source, outer.body);
   if (outer.name === 'equation*' || outer.name === 'equation') {
-    const inner = wholeEnvironment(outer.body.trim());
-    return inner?.name === 'split' ? inner.body.trim() : source;
+    const inner = wholeEnvironment(source, body);
+    return inner?.name === 'split' ? trimSpan(source, inner.body) : trimmed;
   }
   if (outer.name === 'array') {
-    const columns = /^\s*\{[lcr|:]+\}/.exec(outer.body);
-    return columns ? outer.body.slice(columns[0].length).trim() : source;
+    const columns = /^\{[lcr|:]+\}/.exec(source.slice(body.start, body.end));
+    return columns ? trimSpan(source, { start: body.start + columns[0].length, end: body.end }) : trimmed;
   }
-  return outer.name === 'align*' || Object.hasOwn(environmentExamples, outer.name) ? outer.body.trim() : source;
+  return outer.name === 'align*' || Object.hasOwn(environmentExamples, outer.name) ? body : trimmed;
+}
+
+function environmentBody(environment: EnvironmentRange): Span {
+  return { start: environment.start + environment.opening.length, end: environment.end - environment.closing.length };
 }
 
 interface EnvironmentEdit extends SourceEdit {
@@ -173,16 +186,17 @@ export function changeEnvironment(
 ): EnvironmentEdit | string {
   const { source, environments = [] } = draft;
   const requested = selection.start === selection.end ? { start: 0, end: source.length } : selection;
-  const owned = environments.find(item => {
-    const bodyStart = item.start + item.opening.length;
-    const bodyEnd = item.end - item.closing.length;
-    return ((item.start === requested.start && item.end === requested.end) ||
-      (bodyStart === requested.start && bodyEnd === requested.end) ||
-      (environment === 'none' && requested.start >= bodyStart && requested.end <= bodyEnd)) &&
-      source.slice(item.start, bodyStart) === item.opening && source.slice(bodyEnd, item.end) === item.closing;
+  const intact = environments.filter(item => {
+    const body = environmentBody(item);
+    return source.slice(item.start, body.start) === item.opening && source.slice(body.end, item.end) === item.closing;
   });
+  const matchesSelection = (span: Span) => span.start === requested.start && span.end === requested.end;
+  const owned = intact.find(matchesSelection) ?? intact.find(item => matchesSelection(environmentBody(item))) ??
+    (environment === 'none' ? intact.filter(item => {
+      const body = environmentBody(item);
+      return requested.start >= body.start && requested.end <= body.end;
+    }).sort((a, b) => (a.end - a.start) - (b.end - b.start))[0] : undefined);
   const range = owned ?? requested;
-  const selected = source.slice(range.start, range.end);
   if (environment === 'none' && !owned) {
     return '请选中由环境工具添加的完整公式环境。';
   }
@@ -190,7 +204,8 @@ export function changeEnvironment(
     return '列对齐只接受 l（左）、c（中）、r（右），例如 lr。';
   }
 
-  const body = owned ? selected.slice(owned.opening.length, -owned.closing.length) : editableBody(selected.trim());
+  const bodyRange = owned ? environmentBody(owned) : editableBody(source, range);
+  const body = source.slice(bodyRange.start, bodyRange.end);
   const empty = !body.trim();
   const { columns: rows, hasComment } = readLayout(body);
   const maxColumns = environment === 'array' ? columns.length :
@@ -230,9 +245,10 @@ export function changeEnvironment(
   }
   const text = opening + fill + closing;
   const updated = source.slice(0, range.start) + text + source.slice(range.end);
-  const nextEnvironments = owned ? rebaseEnvironments(
-    rebaseEnvironments(environments, { start: owned.end - owned.closing.length, end: owned.end }, closing.length),
-    { start: owned.start, end: owned.start + owned.opening.length }, opening.length,
+  // Keep ownership of environments inside the unchanged body. An inserted example replaces the whole range.
+  const nextEnvironments = fill === body ? rebaseEnvironments(
+    rebaseEnvironments(environments, { start: bodyRange.end, end: range.end }, closing.length),
+    { start: range.start, end: bodyRange.start }, opening.length,
   ) : rebaseEnvironments(environments, range, text.length);
   if (opening) {
     nextEnvironments.push({ start: range.start, end: range.start + text.length, opening, closing });

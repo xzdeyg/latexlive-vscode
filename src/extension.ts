@@ -44,6 +44,10 @@ export function activate(context: vscode.ExtensionContext): void {
 
 function resolveTarget(editor: vscode.TextEditor, column: vscode.ViewColumn): FormulaTarget | string {
   const { document, selection } = editor;
+  const tab = vscode.window.tabGroups.all.find(group => group.viewColumn === column)?.activeTab;
+  if (!(tab?.input instanceof vscode.TabInputText) || tab.input.uri.toString() !== document.uri.toString()) {
+    return messages.openMarkdown;
+  }
   const span = { start: document.offsetAt(selection.start), end: document.offsetAt(selection.end) };
   const formula = selection.isEmpty ? undefined : readFormula(document.getText(selection));
   if (editor.selections.length !== 1 || (!selection.isEmpty && !formula) ||
@@ -54,12 +58,13 @@ function resolveTarget(editor: vscode.TextEditor, column: vscode.ViewColumn): Fo
   if (isInMarkdownCode(document.getText(), span.start, span.end)) {
     return messages.chooseProse;
   }
-  return { document, version: document.version, column, range: selection, formula };
+  return { document, version: document.version, tab, range: selection, formula };
 }
 
 async function commit(target: FormulaTarget, formula: Formula, panelIsOpen: () => boolean): Promise<string | undefined> {
-  const { document, version, column, range } = target;
-  const stale = () => document.isClosed || document.version !== version || document.languageId !== 'markdown';
+  const { document, version, tab, range } = target;
+  const stale = () => !panelIsOpen() || document.isClosed || document.version !== version ||
+    document.languageId !== 'markdown' || !vscode.window.tabGroups.all.some(group => group.tabs.includes(tab));
   if (stale()) {
     return messages.stale;
   }
@@ -75,18 +80,21 @@ async function commit(target: FormulaTarget, formula: Formula, panelIsOpen: () =
 
   let editor: vscode.TextEditor;
   try {
-    editor = await vscode.window.showTextDocument(document, column);
     if (edit.replacement !== undefined && document.uri.scheme === 'file') {
       const file = await stat(document.uri.fsPath);
+      if (stale()) {
+        return messages.stale;
+      }
       if ((file.mode & 0o222) === 0) {
         return messages.readOnly;
       }
     }
+    editor = await vscode.window.showTextDocument(document, tab.group.viewColumn);
   } catch (error) {
     console.error('[latexlive] 无法打开或检查写入目标', error);
     return stale() ? messages.stale : messages.writeFailed;
   }
-  if (!panelIsOpen() || editor.document !== document || stale()) {
+  if (editor.document !== document || stale()) {
     return messages.stale;
   }
 

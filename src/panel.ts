@@ -5,7 +5,7 @@ import type { Formula } from './formula';
 export interface FormulaTarget {
   document: vscode.TextDocument;
   version: number;
-  column: vscode.ViewColumn;
+  tab: vscode.Tab;
   range: vscode.Range;
   formula?: Formula;
 }
@@ -38,6 +38,7 @@ export class FormulaPanel {
   private target: FormulaTarget;
   private disposed = false;
   private isSubmitting = false;
+  private submissionError?: string;
 
   constructor(extensionUri: vscode.Uri, target: FormulaTarget, commit: Commit) {
     this.target = target;
@@ -68,6 +69,7 @@ export class FormulaPanel {
   reveal(target?: FormulaTarget): void {
     if (target) {
       this.target = target;
+      this.submissionError = undefined;
     }
     this.panel.reveal();
     this.sendState();
@@ -75,39 +77,57 @@ export class FormulaPanel {
 
   private async receive(message: WebviewMessage): Promise<void> {
     if (message.type === 'ready') {
-      this.sendState(undefined, message.needsInitial);
+      this.sendState(message.needsInitial);
       return;
     }
     if (this.isSubmitting) {
       return;
     }
     if (message.type === 'cancel') {
-      this.panel.dispose();
+      await this.dismiss();
       return;
     }
 
-    let error: string | undefined;
+    this.submissionError = undefined;
     this.isSubmitting = true;
     try {
-      error = await this.commit(this.target, message.formula, () => !this.disposed);
+      this.submissionError = await this.commit(this.target, message.formula, () => !this.disposed);
     } catch (cause) {
       console.error('[latexlive] 提交公式时发生意外错误', cause);
-      error = '公式提交发生错误。草稿已保留。';
+      this.submissionError = '公式提交发生错误。草稿已保留。';
     } finally {
       this.isSubmitting = false;
     }
     if (this.disposed) {
       return;
     }
-    if (error) {
+    if (this.submissionError) {
       this.panel.reveal();
-      this.sendState(error);
+      this.sendState();
     } else {
       this.panel.dispose();
     }
   }
 
-  private sendState(error?: string, includeInitial = false): void {
+  /** 关闭面板并把键盘焦点交回原笔记。 */
+  private async dismiss(): Promise<void> {
+    const { document, tab } = this.target;
+    // 面板消失后它的编辑组也随之消失，所以先记下笔记所在的分组。
+    const column = vscode.window.tabGroups.all.find(group => group.tabs.includes(tab))?.viewColumn;
+    this.panel.dispose();
+    if (column === undefined || document.isClosed) {
+      return;
+    }
+    try {
+      // VS Code 只把焦点还给工作台，不还给编辑器：必须重新显示笔记，
+      // 否则 editorTextFocus 为假，Ctrl+K Ctrl+M 会提示快捷键组合未绑定。
+      await vscode.window.showTextDocument(document, { viewColumn: column, preserveFocus: false });
+    } catch (error) {
+      console.error('[latexlive] 无法把焦点交回原笔记', error);
+    }
+  }
+
+  private sendState(includeInitial = false): void {
     const { document, range, formula } = this.target;
     const math = vscode.workspace.getConfiguration('markdown.math', document.uri);
     const message: PanelMessage = {
@@ -120,7 +140,7 @@ export class FormulaPanel {
         mathEnabled: math.get('enabled', true),
       },
       busy: this.isSubmitting,
-      error,
+      error: this.submissionError,
     };
     if (includeInitial) {
       message.initial = formula ?? null;
@@ -155,11 +175,13 @@ function html(webview: vscode.Webview, resources: vscode.Uri): string {
     </div>
     <p id="target" class="target"></p>
     <fieldset id="formula-tools" class="formula-tools" aria-label="公式工具">
-      <div class="tool-row">
-        <label for="category">公式工具</label>
-        <select id="category"></select>
+      <div class="tool-row shortcut-bar">
+        <button type="button" id="open-formula-picker" class="picker-trigger" aria-haspopup="dialog"
+                aria-controls="formula-picker">
+          <span class="search-icon" aria-hidden="true"></span>选择公式
+        </button>
+        <div id="quick-templates" class="quick-templates" role="group" aria-label="常用公式"></div>
       </div>
-      <div id="templates" class="templates" role="group" aria-label="公式模板"></div>
       <div class="tool-row">
         <select id="environment" aria-label="公式环境"></select>
         <label id="array-columns" class="tool-field" hidden>
@@ -193,6 +215,27 @@ function html(webview: vscode.Webview, resources: vscode.Uri): string {
       <button type="button" id="submit" class="primary" title="Ctrl+Enter" disabled>插入</button>
     </footer>
   </main>
+  <dialog id="formula-picker" class="formula-picker" aria-labelledby="picker-title">
+    <div class="picker-heading">
+      <h2 id="picker-title">选择公式</h2>
+      <button type="button" id="close-formula-picker" class="picker-close" aria-label="关闭公式选择器">×</button>
+    </div>
+    <div class="picker-search">
+      <span class="search-icon" aria-hidden="true"></span>
+      <input type="search" id="template-search" role="combobox" aria-label="搜索公式" aria-autocomplete="list"
+             aria-controls="template-results" aria-expanded="true" aria-describedby="picker-keys"
+             placeholder="搜索名称、符号或 LaTeX 命令" autocomplete="off" spellcheck="false" autofocus>
+    </div>
+    <div id="template-categories" class="picker-categories" role="group" aria-label="按分类浏览公式"></div>
+    <div class="picker-results" tabindex="-1">
+      <div id="template-results" role="listbox" aria-label="公式模板"></div>
+      <p id="template-empty" class="picker-empty" role="status" hidden>没有匹配的公式。试试其他名称、符号或命令。</p>
+    </div>
+    <div class="picker-footer">
+      <span id="picker-keys"><kbd>↑</kbd> <kbd>↓</kbd> 选择　<kbd>Enter</kbd> 插入　<kbd>Esc</kbd> 关闭</span>
+      <span id="template-count" role="status"></span>
+    </div>
+  </dialog>
   <script nonce="${nonce}" src="${asset('main.js')}" defer></script>
 </body>
 </html>`;

@@ -1,6 +1,6 @@
-import katex from 'katex';
 import type { Span } from '../src/markdown.ts';
-import { categories, colors, fonts, sizes } from './formulaCatalog';
+import { colors, fonts, sizes } from './formulaCatalog';
+import { setupFormulaPicker } from './formulaPicker';
 import { changeEnvironment, fillShortcut, normalizeColor, type Draft, type Environment, type Shortcut, type SourceEdit } from './formulaTools';
 
 interface FormulaTools {
@@ -26,47 +26,7 @@ export function setupFormulaTools(tools: FormulaTools): void {
     tools.edit(selection, edit, shortcut.block || /[\r\n]/.test(edit.text) ? 'block' : undefined);
   };
 
-  const category = document.querySelector<HTMLSelectElement>('#category')!;
-  const templates = document.querySelector<HTMLElement>('#templates')!;
-  selectOptions(category, categories.map(({ label }, index) => [label, String(index)]));
-  function showCategory(): void {
-    const groups = categories[category.selectedIndex].groups.map(group => {
-      const section = document.createElement('div');
-      section.className = 'template-section';
-      if (group.label) {
-        const heading = document.createElement('h2');
-        heading.textContent = group.label;
-        section.append(heading);
-      }
-      const buttons = document.createElement('div');
-      buttons.className = 'template-buttons';
-      for (const shortcut of group.shortcuts) {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.className = 'template-button';
-        button.setAttribute('aria-label', shortcut.label);
-        const example = fillShortcut('', { start: 0, end: 0 }, shortcut).text;
-        button.title = shortcut.label + '\n' + example;
-        const preview = document.createElement('span');
-        preview.setAttribute('aria-hidden', 'true');
-        katex.render(example, preview, {
-          displayMode: true,
-          output: 'html',
-          throwOnError: false,
-          trust: false,
-        });
-        button.append(preview);
-        button.addEventListener('click', () => insert(shortcut));
-        buttons.append(button);
-      }
-      section.append(buttons);
-      return section;
-    });
-    templates.replaceChildren(...groups);
-    templates.scrollTop = 0;
-  }
-  category.addEventListener('change', showCategory);
-  showCategory();
+  setupFormulaPicker(tools.canEdit, insert);
 
   const environment = document.querySelector<HTMLSelectElement>('#environment')!;
   const applyEnvironment = document.querySelector<HTMLButtonElement>('#apply-environment')!;
