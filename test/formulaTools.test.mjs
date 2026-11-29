@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import katex from 'katex';
-import { categories, colors, fonts, sizes } from '../webview/formulaCatalog.ts';
+import { categories, colors, findShortcuts, fonts, sizes } from '../webview/formulaCatalog.ts';
 import {
   changeEnvironment, changedSpan, environmentExamples, fillShortcut, hasEqnarray, normalizeColor, rebaseEnvironments,
 } from '../webview/formulaTools.ts';
@@ -24,6 +24,29 @@ test('renders every shortcut for both insertion and its button preview', () => {
       }
     }
   }
+});
+
+test('searches all formula categories by name, symbol and LaTeX command', () => {
+  const matrixCategory = categories.findIndex(category => category.label === '数组矩阵');
+  for (const [query, label] of [
+    ['分数', '分式'], ['α', 'α'], [tex`\Alpha`, 'Α'], [tex`\frac`, '分式'],
+    ['＼ｆｒａｃ', '分式'], ['方括号 矩阵', '方括号矩阵'],
+    ['vmatrix', '行列式'], ['Vmatrix', '双竖线矩阵'],
+  ]) {
+    assert.equal(findShortcuts(query, matrixCategory)[0]?.shortcut.label, label, query);
+  }
+  assert.equal(findShortcuts(' ', matrixCategory)[0]?.shortcut.label, '圆括号矩阵');
+  assert.deepEqual(findShortcuts(tex`\Alpha`, matrixCategory).map(({ shortcut }) => shortcut.template), [tex`\Alpha`]);
+  assert.deepEqual(findShortcuts('没有这个公式', matrixCategory), []);
+});
+
+test('keeps formula variants while removing cross-category duplicates from search results', () => {
+  const fractions = findShortcuts(tex`\frac`, 0);
+  assert.equal(fractions.filter(({ shortcut }) => shortcut.template === tex`\frac{□}{b}`).length, 1);
+  const matrices = findShortcuts('矩阵', 0);
+  assert.equal(matrices.filter(({ shortcut }) => shortcut.template.includes(tex`\begin{pmatrix}`)).length, 1);
+  assert.ok(matrices.some(({ shortcut }) => shortcut.label === '方括号矩阵'));
+  assert.ok(matrices.every(({ group }) => group === '矩阵' || group === undefined));
 });
 
 test('fills a template with the current selection and keeps compound input', () => {
@@ -90,6 +113,40 @@ test('switches an outer environment and only removes wrappers added by the toolb
   const unwrapped = changeEnvironment({ ...wrapped.draft, source: after, environments }, range, 'none', '');
   assert.equal(unwrapped.draft.source, 'z+10x+y');
   assert.equal(unwrapped.draft.environments.length, 0);
+});
+
+test('rebases following environments when an empty environment receives an example', () => {
+  const first = changeEnvironment(draft('x+y'), { start: 0, end: 1 }, 'aligned', '').draft;
+  const before = changeEnvironment(first, { start: first.source.length - 1, end: first.source.length }, 'aligned', '').draft;
+  const cleared = before.source.replace('}x\\end', '}\\end');
+  const deletion = changedSpan(before.source, cleared);
+  const environments = rebaseEnvironments(before.environments, deletion, deletion.replacementLength);
+  const changed = changeEnvironment({ ...before, source: cleared, environments }, environments[0], 'gathered', '').draft;
+  const later = changed.environments.find(item => changed.source.slice(item.start, item.end) ===
+    tex`\begin{aligned}y\end{aligned}`);
+  assert.ok(later, 'The following wrapper must move by the full replacement length');
+  const removed = changeEnvironment(changed, later, 'none', '');
+  assert.equal(removed.draft.source, changed.source.slice(0, later.start) + 'y');
+});
+
+test('keeps nested ownership when adding and removing an outer environment', () => {
+  const inner = changeEnvironment(draft('x+y'), { start: 0, end: 1 }, 'aligned', '').draft;
+  const outer = changeEnvironment(inner, cursor, 'gathered', '').draft;
+  assert.equal(outer.environments.length, 2);
+  const unwrapped = changeEnvironment(outer, cursor, 'none', '').draft;
+  assert.deepEqual(unwrapped.source, inner.source);
+  assert.deepEqual(unwrapped.environments, inner.environments);
+  assert.equal(changeEnvironment(unwrapped, unwrapped.environments[0], 'none', '').draft.source, 'x+y');
+});
+
+test('removes the explicitly selected inner wrapper created after its parent', () => {
+  const outer = changeEnvironment(draft('x+y'), cursor, 'gathered', '');
+  const start = outer.selection.start;
+  const nested = changeEnvironment(outer.draft, { start, end: start + 1 }, 'aligned', '').draft;
+  const inner = nested.environments.find(item => item.opening === tex`\begin{aligned}`);
+  assert.ok(inner);
+  const unwrapped = changeEnvironment(nested, inner, 'none', '').draft;
+  assert.deepEqual(unwrapped, outer.draft);
 });
 
 test('recognizes active eqnarray environments and ignores verbatim examples and comments', () => {
