@@ -36,7 +36,7 @@ const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM_PATH || 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
   headless: true,
   chromiumSandbox: true,
-  timeout: 12000,
+  timeout: 60000,
 });
 const context = await browser.newContext({ viewport: { width: 650, height: 690 } });
 await context.setOffline(true);
