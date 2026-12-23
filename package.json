@@ -2,7 +2,7 @@
   "name": "latexlive-vscode",
   "displayName": "LaTeXLive for VS Code",
   "description": "在 Markdown 笔记中输入、预览和插入 LaTeX 公式。",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "publisher": "xzdeyg",
   "engines": {
     "vscode": "^1.148.0"
@@ -36,7 +36,13 @@
     "build": "tsc --noEmit && node scripts/build.mjs",
     "test": "node --test test/*.test.mjs",
     "vscode:prepublish": "npm run build",
-    "package": "vsce package --no-dependencies --skip-license"
+    "package": "vsce package --no-dependencies --skip-license",
+    "test:matrix": "node scripts/matrix.mjs",
+    "test:ui": "npm run build && node scripts/ui.mjs",
+    "test:host": "npm run test:matrix && node scripts/host.mjs",
+    "check": "npm test && npm run test:matrix && npm run build",
+    "hooks:install": "git config --local core.hooksPath .githooks",
+    "bench": "node scripts/bench.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",
@@ -44,6 +50,7 @@
     "@vscode/vsce": "^4.1.1",
     "esbuild": "^0.28.2",
     "katex": "^0.19.1",
+    "playwright-core": "1.65.1",
     "typescript": "^5.9.3"
   }
 }

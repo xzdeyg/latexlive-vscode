@@ -1,6 +1,8 @@
 .gitignore
 .agents/skills/**
 .github/**
+.githooks/**
+out/**
 .npm-cache/**
 .vscode/**
 node_modules/**

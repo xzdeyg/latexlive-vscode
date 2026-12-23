@@ -1,4 +1,4 @@
-import { isEscaped, lineAt, splitsList, type Span } from './markdown.ts';
+import { isEscaped, lineAt, protectedRegion, splitsList, type Span } from './markdown.ts';
 
 export interface Formula {
   source: string;
@@ -64,12 +64,22 @@ function canWrap(source: string, delimiter: '$' | '$$'): boolean {
     !Array.from(source.matchAll(/\$/g)).some(match => !isEscaped(source, match.index));
 }
 
+export function targetError(text: string, span: Span): string | undefined {
+  switch (protectedRegion(text, span.start, span.end)) {
+    case 'code': return '请将公式放在 Markdown 正文中。';
+    case 'formula': return '当前位置在已有公式内。请选中包含定界符的完整公式后再编辑。';
+  }
+}
+
 export function planEdit(text: string, span: Span, formula: Formula, eol: string): FormulaEdit | string {
   const { start, end } = span;
   const { source, mode } = formula;
   if (!source.trim()) {
     return '请输入 LaTeX 公式。';
   }
+
+  const error = targetError(text, span);
+  if (error) return error;
 
   if (mode === 'inline') {
     if (/^[ \t]|[ \t]$/.test(source)) {

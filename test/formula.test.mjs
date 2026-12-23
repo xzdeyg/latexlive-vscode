@@ -44,6 +44,79 @@ test('recognizes backtick spans and paired Markdown fences', () => {
   assert.equal(isInMarkdownCode('one ` unpaired', 10), false);
 });
 
+test('protects multiline code spans only within the same Markdown paragraph', () => {
+  for (const text of [
+    '说明 `第一行\n$x$` 后是 $y$',
+    '> 引用 ``第一行 `\r\n> $x$`` 后是 $y$',
+    '- 列表 `第一行\n  $x$` 后是 $y$',
+    '未配对 `\n\n$y$ 下一段才有 `',
+    '# 标题 `\n$y$ 正文 `',
+  ]) {
+    const code = text.indexOf('$x$');
+    if (code >= 0) assert.equal(isInMarkdownCode(text, code, code + 3), true, text);
+    assert.equal(isInMarkdownCode(text, text.indexOf('$y$')), false, text);
+  }
+});
+
+test('pairs table code spans only within one cell, including header and escaped pipes', () => {
+  for (const text of [
+    '| stray ` | `$x$` | $y$ |\n|---|---|---|',
+    'A | B\r\n:--- | ---:\r\nstray ` | text\r\n`a\\|$x$` | $y$',
+    '> | A | B |\n> |---|---|\n> | stray `` | ``$x$`` $y$ |',
+    '| A | B |\n|---|---|\n| ` | $y$ ` |\n| `$x$` | ok |',
+  ]) {
+    const start = text.indexOf('$x$');
+    assert.equal(isInMarkdownCode(text, start, start + 3), true, text);
+    assert.equal(isInMarkdownCode(text, text.indexOf('$y$')), false, text);
+  }
+  const prose = '正文 `a | b\n$x$`';
+  assert.equal(isInMarkdownCode(prose, prose.indexOf('$x$')), true);
+});
+
+test('rejects insertions inside existing math and partial replacements', () => {
+  for (const text of ['前 $a + b$ 后', '$$a + b$$', '$$\r\na + b\r\n$$', '$x$ 和 $a + b$', '$a \\$ + b$',
+    '$x+(y)$。', '$a + \\$$', '$a + -b$', '$$\na + b\n$$']) {
+    const start = text.indexOf('+');
+    assert.match(planEdit(text, { start, end: start }, { source: 'y', mode: 'inline' }, '\n'), /完整公式/, text);
+  }
+  const block = '$$\na\n\nb\n$$';
+  const start = block.indexOf('\n\n') + 1;
+  assert.match(planEdit(block, { start, end: start }, { source: 'y', mode: 'block' }, '\n'), /完整公式/);
+  assert.match(planEdit('$$a$$', { start: 1, end: 4 }, { source: 'y', mode: 'inline' }, '\n'), /完整公式/);
+});
+
+test('matches literal closing runs and comments without consuming the rest of a long paragraph', () => {
+  for (const text of [
+    '开头 \` unmatched ``$x$`` $y$',
+    '开头 \\``$x$` $y$',
+    '开头 <!-- ` $x$ --> $y$ `',
+    '开头 `<!-- $x$` $y$ -->',
+    'row `foo`\n'.repeat(40000) + '`$x$` $y$',
+  ]) {
+    assert.equal(isInMarkdownCode(text, text.indexOf('$x$')), true);
+    assert.equal(isInMarkdownCode(text, text.indexOf('$y$')), false);
+  }
+});
+
+test('ignores escaped, unmatched and code dollars when locating existing math', () => {
+  for (const text of ['\\$a + b$', 'a $x + b', '`$a` + b$', '~~~\n$$\n~~~\n + \n$$', '$x$ + $y$', '价格 $5 + $6']) {
+    const start = text.indexOf('+');
+    assert.equal(typeof planEdit(text, { start, end: start }, { source: 'z', mode: 'inline' }, '\n'), 'object', text);
+  }
+});
+
+test('protects raw HTML blocks and comments while allowing surrounding prose', () => {
+  for (const text of [
+    '<pre class="example">\n$x$\n</pre>\n\n$y$',
+    '> <!--\r\n> $x$\r\n> -->\r\n> $y$',
+    '正文 <!-- 说明\n$x$ --> 然后是 $y$',
+  ]) {
+    const nonProse = text.indexOf('$x$');
+    assert.equal(isInMarkdownCode(text, nonProse, nonProse + 3), true, text);
+    assert.equal(isInMarkdownCode(text, text.indexOf('$y$')), false, text);
+  }
+});
+
 test('checks both selection ends using the same Markdown context', () => {
   const text = '正文 `inline`\n~~~\ncode\n~~~\n更多 `code span` 和正文';
   const afterFence = text.indexOf('更多');
@@ -51,6 +124,18 @@ test('checks both selection ends using the same Markdown context', () => {
   assert.equal(isInMarkdownCode(text, 0, text.indexOf('\ncode') + 1), true);
   assert.equal(isInMarkdownCode(text, afterFence, text.indexOf('code span')), true);
   assert.equal(isInMarkdownCode(text, 0, afterFence), false);
+});
+
+test('protects indented code blocks while allowing indented paragraph continuations', () => {
+  for (const text of ['标题\n\n    $x$\n    more\n\n正文', '标题\r\n\r\n\t$x$\r\n\r\n正文',
+    '- 列表\n\n      $x$\n\n正文', '> 标题\n>\n>     $x$\n\n正文']) {
+    const formula = text.indexOf('$x$');
+    assert.equal(isInMarkdownCode(text, formula, formula + 3), true, text);
+    assert.equal(isInMarkdownCode(text, text.indexOf('正文')), false, text);
+  }
+
+  const paragraph = '正文第一行\n    第二行 $x$';
+  assert.equal(isInMarkdownCode(paragraph, paragraph.indexOf('$x$')), false);
 });
 
 test('recognizes fences in lists and blockquotes without leaking into prose', () => {
@@ -102,6 +187,23 @@ test('replaces the selected formula using UTF-16 offsets', () => {
   const edit = planEdit(text, { start, end: start + 3 }, { source: 'y^2', mode: 'inline' }, '\n');
   assert.deepEqual(edit, { start, end: start + 3, replacement: '$y^2$', caret: start + 5 });
   assert.equal(apply(text, edit), '🙂 $x$ 和 $y^2$。');
+});
+
+test('switches a standalone selection between inline and block modes', () => {
+  const source = String.raw`\frac{1}{2}`;
+  const before = '第一段\r\n\r\n';
+  const after = '\r\n\r\n第二段';
+  const inline = '$' + source + '$';
+  const block = '$$\r\n' + source + '\r\n$$';
+  const start = before.length;
+  const toBlock = planEdit(before + inline + after, { start, end: start + inline.length },
+    { source, mode: 'block' }, '\r\n');
+  assert.equal(apply(before + inline + after, toBlock), before + block + after);
+  assert.deepEqual(readFormula(block), { source, mode: 'block' });
+
+  const toInline = planEdit(before + block + after, { start, end: start + block.length },
+    { source, mode: 'inline' }, '\r\n');
+  assert.equal(apply(before + block + after, toInline), before + inline + after);
 });
 
 test('inserts a standalone block between LF paragraphs', () => {

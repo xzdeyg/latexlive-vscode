@@ -314,12 +314,67 @@ button:disabled, select:disabled, input:disabled {
 }
 
 textarea {
+  display: block;
   width: 100%;
   min-height: 104px;
   padding: 9px;
   resize: vertical;
   font: var(--vscode-editor-font-size) / 1.5 var(--vscode-editor-font-family);
   font-size: calc(var(--vscode-editor-font-size) * var(--source-zoom, 1));
+}
+
+.source-editor {
+  position: relative;
+}
+
+.formula-completion {
+  position: absolute;
+  z-index: 1;
+  top: calc(100% + 4px);
+  inset-inline: 0;
+  border: 1px solid var(--vscode-editorSuggestWidget-border, var(--vscode-widget-border, transparent));
+  border-radius: 3px;
+  color: var(--vscode-editorSuggestWidget-foreground, var(--vscode-editor-foreground));
+  background: var(--vscode-editorSuggestWidget-background, var(--vscode-editorWidget-background));
+  box-shadow: 0 4px 12px var(--vscode-widget-shadow, #0004);
+}
+
+#source-completions {
+  max-height: 12em;
+  overflow: auto;
+}
+
+.formula-completion [role="option"] {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 4px 8px;
+  cursor: pointer;
+}
+
+.formula-completion [role="option"]:hover {
+  background: var(--vscode-list-hoverBackground);
+}
+
+.formula-completion [aria-selected="true"] {
+  color: var(--vscode-editorSuggestWidget-selectedForeground, var(--vscode-list-activeSelectionForeground));
+  background: var(--vscode-editorSuggestWidget-selectedBackground, var(--vscode-list-activeSelectionBackground));
+  outline: 1px solid var(--vscode-contrastActiveBorder, transparent);
+  outline-offset: -1px;
+}
+
+.formula-completion code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--vscode-editor-font-family, monospace);
+}
+
+.completion-keys {
+  border-top: 1px solid var(--vscode-editorSuggestWidget-border, var(--vscode-widget-border, transparent));
+  padding: 4px 8px;
+  color: var(--vscode-descriptionForeground);
+  font-size: 0.9em;
 }
 
 .feedback {

@@ -22,7 +22,12 @@ function matrix(label: string, name: string, left = '', right = ''): Shortcut {
   return snippet(label, `${left}\\begin{${name}}□ & b \\\\ c & d\\end{${name}}${right}`, 'a');
 }
 
-const fraction = snippet('分式', tex`\frac{□}{b}`, 'a');
+const fractionTemplate = tex`\frac{□}{b}`;
+const denominatorStart = fractionTemplate.lastIndexOf('b');
+const fraction: Shortcut = {
+  ...snippet('分式', fractionTemplate, 'a'),
+  nextPlaceholder: { start: denominatorStart, end: denominatorStart + 1 },
+};
 const root = snippet('根号', tex`\sqrt{□}`, 'a');
 const superscript = snippet('上标', 'x^{□}', 'a');
 const subscript = snippet('下标', 'x_{□}', 'a');

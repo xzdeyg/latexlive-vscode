@@ -37,6 +37,7 @@ jobs:
 
       - run: npm ci
       - run: npm test
+      - run: npm run test:matrix
       - run: npm run package -- --out "$VSIX_FILE"
 
       - name: Attach VSIX to a draft release
@@ -58,8 +59,13 @@ jobs:
               if [[ "$GITHUB_REF_NAME" == *-* ]]; then
                 flags+=(--prerelease)
               fi
+              {
+                echo '下载本页 Assets 中的 `.vsix` 文件，在 VS Code 的扩展视图中选择“从 VSIX 安装”。'
+                echo
+                awk '/^## / { if (section++) exit; next } section { print }' CHANGELOG.md
+              } > "$RUNNER_TEMP/release-notes.md"
               gh release create "$GITHUB_REF_NAME" "$VSIX_FILE" "${flags[@]}" \
-                --notes '下载本页 Assets 中的 `.vsix` 文件，在 VS Code 的扩展视图中选择“从 VSIX 安装”。'
+                --notes-file "$RUNNER_TEMP/release-notes.md"
               ;;
             *)
               echo "::error::A published release without this VSIX or multiple releases already exist for $GITHUB_REF_NAME."

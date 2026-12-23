@@ -1,13 +1,14 @@
 import type { Span } from '../src/markdown.ts';
 import { colors, fonts, sizes } from './formulaCatalog';
 import { setupFormulaPicker } from './formulaPicker';
-import { changeEnvironment, fillShortcut, normalizeColor, type Draft, type Environment, type Shortcut, type SourceEdit } from './formulaTools';
+import { changeEnvironment, normalizeColor, type Draft, type Environment, type Shortcut, type SourceEdit } from './formulaTools';
 
 interface FormulaTools {
   input: HTMLTextAreaElement;
   getDraft(): Draft;
   canEdit(): boolean;
   validate(draft: Draft): string | undefined;
+  insert(shortcut: Shortcut): void;
   edit(range: Span, edit: SourceEdit, mode?: Draft['mode'], environments?: Draft['environments']): void;
   showError(error: string): void;
 }
@@ -17,14 +18,8 @@ function selectOptions(select: HTMLSelectElement, options: readonly (readonly [s
 }
 
 export function setupFormulaTools(tools: FormulaTools): void {
-  const { input } = tools;
+  const { input, insert } = tools;
   const range = () => ({ start: input.selectionStart, end: input.selectionEnd });
-  const insert = (shortcut: Shortcut) => {
-    if (!tools.canEdit()) return;
-    const selection = range();
-    const edit = fillShortcut(input.value, selection, shortcut);
-    tools.edit(selection, edit, shortcut.block || /[\r\n]/.test(edit.text) ? 'block' : undefined);
-  };
 
   setupFormulaPicker(tools.canEdit, insert);
 
@@ -39,6 +34,12 @@ export function setupFormulaTools(tools: FormulaTools): void {
   environment.addEventListener('change', () => {
     applyEnvironment.hidden = !environment.value;
     columns.parentElement!.hidden = environment.value !== 'array';
+  });
+  columns.addEventListener('keydown', event => {
+    if (event.key === 'Enter' && !event.isComposing && event.keyCode !== 229 && tools.canEdit()) {
+      event.preventDefault();
+      applyEnvironment.click();
+    }
   });
   applyEnvironment.addEventListener('click', () => {
     if (!tools.canEdit()) return;
@@ -57,13 +58,34 @@ export function setupFormulaTools(tools: FormulaTools): void {
 
   const font = document.querySelector<HTMLSelectElement>('#math-font')!;
   selectOptions(font, [['字体', ''], ...fonts.map(([label, command]) => [label, command] as const)]);
-  font.addEventListener('change', () => {
-    const selected = fonts.find(([, command]) => command === font.value);
+  const resetFont = () => { font.selectedIndex = 0; };
+  const applyFont = () => {
+    const selected = fonts[font.selectedIndex - 1];
+    resetFont();
     if (selected) {
       const [label, command, example] = selected;
       insert({ label, template: `\\${command}{□}`, example });
     }
-    font.selectedIndex = 0;
+  };
+  font.addEventListener('change', applyFont);
+  font.addEventListener('blur', resetFont);
+  font.addEventListener('pointerdown', resetFont);
+  font.addEventListener('keydown', event => {
+    if (event.ctrlKey || event.altKey || event.metaKey || event.shiftKey || event.isComposing ||
+        event.keyCode === 229) return;
+
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      const step = event.key === 'ArrowDown' ? 1 : -1;
+      font.selectedIndex = Math.max(0, Math.min(fonts.length, font.selectedIndex + step));
+    } else if (event.key === 'Enter' && font.selectedIndex > 0) {
+      event.preventDefault();
+      applyFont();
+    } else if (event.key === 'Escape' && font.selectedIndex > 0) {
+      event.preventDefault();
+      event.stopPropagation();
+      resetFont();
+    }
   });
 
   const size = document.querySelector<HTMLSelectElement>('#math-size')!;
@@ -100,7 +122,13 @@ export function setupFormulaTools(tools: FormulaTools): void {
   });
   document.querySelector<HTMLButtonElement>('#apply-color')!.addEventListener('click', () => applyColor(colorValue.value));
   colorValue.addEventListener('keydown', event => {
-    if (event.key === 'Enter' && !event.ctrlKey && !event.isComposing) {
+    if (event.isComposing || event.keyCode === 229 || !tools.canEdit()) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      custom.hidden = true;
+      color.selectedIndex = 0;
+      input.focus();
+    } else if (event.key === 'Enter') {
       event.preventDefault();
       applyColor(colorValue.value);
     }

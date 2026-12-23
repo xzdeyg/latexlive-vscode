@@ -1,14 +1,12 @@
 import { stat } from 'node:fs/promises';
 import * as vscode from 'vscode';
-import { planEdit, readFormula, type Formula } from './formula';
-import { isInMarkdownCode } from './markdown';
+import { planEdit, readFormula, targetError, type Formula } from './formula';
 import { FormulaPanel, type FormulaTarget } from './panel';
 
 const retry = '请在目标笔记中选好位置，重新运行“打开或编辑公式”。';
 const messages = {
   openMarkdown: '请先打开 Markdown 文本编辑器。',
   choosePosition: '请将光标放在单个位置，或选中一个完整公式。',
-  chooseProse: '请将公式放在 Markdown 正文中。',
   stale: '原笔记已关闭或修改。' + retry,
   readOnly: '目标笔记为只读。' + retry,
   writeFailed: '无法写入原笔记。' + retry,
@@ -24,7 +22,7 @@ export function activate(context: vscode.ExtensionContext): void {
     const editor = vscode.window.activeTextEditor;
     if (!editor || editor.document.languageId !== 'markdown' || editor.viewColumn === undefined) {
       if (panel) {
-        panel.reveal();
+        void panel.reveal();
       } else {
         void vscode.window.showInformationMessage(messages.openMarkdown);
       }
@@ -34,7 +32,7 @@ export function activate(context: vscode.ExtensionContext): void {
     if (typeof target === 'string') {
       void vscode.window.showInformationMessage(target);
     } else if (panel) {
-      panel.reveal(target);
+      void panel.reveal(target);
     } else {
       panel = new FormulaPanel(context.extensionUri, target, commit);
       panel.onDidDispose(() => { panel = undefined; });
@@ -55,9 +53,8 @@ function resolveTarget(editor: vscode.TextEditor, column: vscode.ViewColumn): Fo
         (selection.start.character !== 0 || !selection.end.isEqual(document.lineAt(selection.end).range.end)))) {
     return messages.choosePosition;
   }
-  if (isInMarkdownCode(document.getText(), span.start, span.end)) {
-    return messages.chooseProse;
-  }
+  const error = targetError(document.getText(), span);
+  if (error) return error;
   return { document, version: document.version, tab, range: selection, formula };
 }
 

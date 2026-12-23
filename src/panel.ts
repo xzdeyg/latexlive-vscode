@@ -21,14 +21,16 @@ interface PanelTarget {
 export type PanelMessage = {
   type: 'state';
   target: PanelTarget;
+  targetRevision: number;
+  draftRevision: number;
   busy: boolean;
-  initial?: Formula | null;
+  initial?: Formula;
   error?: string;
 };
 export type WebviewMessage =
-  | { type: 'ready'; needsInitial: boolean }
+  | { type: 'ready' }
   | { type: 'cancel' }
-  | { type: 'submit'; formula: Formula };
+  | { type: 'submit'; targetRevision: number; formula: Formula };
 
 type Commit = (target: FormulaTarget, formula: Formula, panelIsOpen: () => boolean) => Promise<string | undefined>;
 
@@ -36,8 +38,11 @@ export class FormulaPanel {
   private readonly panel: vscode.WebviewPanel;
   private readonly commit: Commit;
   private target: FormulaTarget;
+  private targetRevision = 0;
+  private draftRevision = 0;
   private disposed = false;
   private isSubmitting = false;
+  private isChoosingTarget = false;
   private submissionError?: string;
 
   constructor(extensionUri: vscode.Uri, target: FormulaTarget, commit: Commit) {
@@ -63,12 +68,30 @@ export class FormulaPanel {
   }
 
   canRetarget(): boolean {
-    return !this.isSubmitting;
+    return !this.isSubmitting && !this.isChoosingTarget;
   }
 
-  reveal(target?: FormulaTarget): void {
+  async reveal(target?: FormulaTarget): Promise<void> {
+    if (target?.formula && (target.document !== this.target.document || !target.range.isEqual(this.target.range) ||
+        target.formula.source !== this.target.formula?.source || target.formula.mode !== this.target.formula.mode)) {
+      const load = '载入所选公式';
+      const keep = '保留草稿并切换';
+      this.isChoosingTarget = true;
+      try {
+        const choice = await vscode.window.showWarningMessage('要切换到选中的公式吗？', {
+          modal: true,
+          detail: '载入会替换面板里的草稿。保留草稿会切换目标，仍需在面板中确认替换。',
+        }, load, keep);
+        if (choice === load) this.draftRevision++;
+        if (!choice) target = undefined;
+      } finally {
+        this.isChoosingTarget = false;
+      }
+    }
+    if (this.disposed) return;
     if (target) {
       this.target = target;
+      this.targetRevision++;
       this.submissionError = undefined;
     }
     this.panel.reveal();
@@ -77,14 +100,18 @@ export class FormulaPanel {
 
   private async receive(message: WebviewMessage): Promise<void> {
     if (message.type === 'ready') {
-      this.sendState(message.needsInitial);
+      this.sendState();
       return;
     }
-    if (this.isSubmitting) {
+    if (!this.canRetarget()) {
       return;
     }
     if (message.type === 'cancel') {
       await this.dismiss();
+      return;
+    }
+    if (message.targetRevision !== this.targetRevision) {
+      this.sendState();
       return;
     }
 
@@ -127,7 +154,7 @@ export class FormulaPanel {
     }
   }
 
-  private sendState(includeInitial = false): void {
+  private sendState(): void {
     const { document, range, formula } = this.target;
     const math = vscode.workspace.getConfiguration('markdown.math', document.uri);
     const message: PanelMessage = {
@@ -139,12 +166,12 @@ export class FormulaPanel {
         macros: math.get<Record<string, string>>('macros', {}),
         mathEnabled: math.get('enabled', true),
       },
+      targetRevision: this.targetRevision,
+      draftRevision: this.draftRevision,
+      initial: formula,
       busy: this.isSubmitting,
       error: this.submissionError,
     };
-    if (includeInitial) {
-      message.initial = formula ?? null;
-    }
     void this.panel.webview.postMessage(message);
   }
 }
@@ -202,7 +229,15 @@ function html(webview: vscode.Webview, resources: vscode.Uri): string {
       <label for="source">LaTeX 源码</label>
       <select id="source-zoom" aria-label="源码显示缩放"></select>
     </div>
-    <textarea id="source" spellcheck="false" aria-describedby="feedback"></textarea>
+    <div class="source-editor">
+      <textarea id="source" spellcheck="false" aria-describedby="feedback"
+                aria-autocomplete="list" aria-controls="source-completions"></textarea>
+      <div id="formula-completion" class="formula-completion" hidden>
+        <div id="source-completions" role="listbox" aria-label="公式补全候选" tabindex="-1"></div>
+        <div class="completion-keys"><kbd>↑</kbd> <kbd>↓</kbd> 选择　<kbd>Tab</kbd> 补全</div>
+      </div>
+    </div>
+    <p id="completion-empty" role="status" hidden>无匹配候选。请修改关键词或按 Esc 退出补全。</p>
     <p id="feedback" class="feedback" role="status"></p>
     <div class="section-heading">
       <h2 id="preview-heading">公式预览</h2>

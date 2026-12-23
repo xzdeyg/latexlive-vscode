@@ -5,12 +5,19 @@ export interface Shortcut {
   label: string;
   template: string;
   example?: string;
+  // Offsets in the template after its first placeholder.
+  nextPlaceholder?: Span;
   block?: boolean;
 }
 
 export interface SourceEdit {
   text: string;
   selection: Span;
+}
+
+export interface ShortcutTabStop {
+  current: Span;
+  next: Span;
 }
 
 interface EnvironmentRange extends Span {
@@ -22,9 +29,11 @@ export interface Draft extends Formula {
   environments?: EnvironmentRange[];
 }
 
-export function fillShortcut(source: string, range: Span, shortcut: Shortcut): SourceEdit {
+export function fillShortcut(
+  source: string, range: Span, shortcut: Shortcut, selectedText = source.slice(range.start, range.end),
+): SourceEdit & { tabStop?: ShortcutTabStop } {
   const marker = shortcut.template.indexOf('□');
-  const value = source.slice(range.start, range.end) || shortcut.example || 'x';
+  const value = selectedText || shortcut.example || 'x';
   let text = marker === -1 ? shortcut.template : shortcut.template.replace('□', () => value);
   const previous = /\\[A-Za-z]+$/.exec(source.slice(0, range.start));
   const prefix = previous && !isEscaped(source, previous.index) && /^[A-Za-z]/.test(text) ? ' ' : '';
@@ -33,7 +42,23 @@ export function fillShortcut(source: string, range: Span, shortcut: Shortcut): S
     text += ' ';
   }
   const start = range.start + prefix.length + (marker === -1 ? text.length : marker);
-  return { text: prefix + text, selection: { start, end: start + (marker === -1 ? 0 : value.length) } };
+  const selection = { start, end: start + (marker === -1 ? 0 : value.length) };
+  const edit = { text: prefix + text, selection };
+  if (marker === -1 || !shortcut.nextPlaceholder) return edit;
+
+  const offset = range.start + prefix.length + value.length - 1;
+  const { start: nextStart, end: nextEnd } = shortcut.nextPlaceholder;
+  return { ...edit, tabStop: { current: selection, next: { start: offset + nextStart, end: offset + nextEnd } } };
+}
+
+export function rebaseShortcutTabStop(tabStop: ShortcutTabStop, before: string, after: string): ShortcutTabStop | undefined {
+  const { current, next } = tabStop;
+  const delta = after.length - before.length;
+  const end = current.end + delta;
+  if (end < current.start || !after.startsWith(before.slice(0, current.start)) ||
+      !after.endsWith(before.slice(current.end))) return;
+
+  return { current: { start: current.start, end }, next: { start: next.start + delta, end: next.end + delta } };
 }
 
 export function normalizeColor(value: string): string | undefined {
